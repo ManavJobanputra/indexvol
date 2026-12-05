@@ -81,8 +81,11 @@ w(k) = a + b ( rho (k - m) + sqrt((k - m)^2 + s^2) )
 g(k) = (1 - k w' / (2 w))^2 - (w'^2 / 4)(1/w + 1/4) + w'' / 2  >=  0
 ```
 
-on the observed k range, and, against the previous fitted expiry (expiries are fitted in order of
-maturity), no calendar arbitrage `w(k) >= w_prev(k)` on the k range both observe. Residuals can be
+on the observed k range, and, against every earlier fitted expiry (expiries are fitted in order of
+maturity), no calendar arbitrage `w(k) >= w_earlier(k)` on the k range both observe. Every earlier
+expiry, not only the previous one: two expiries can cross at a k that the expiries between them
+do not observe (seen on NIFTY 2026-11-02, a 1-day and a 21-day expiry at k = 0.089). The calendar
+penalty uses the same 101-point grids as the check below. Residuals can be
 vega-weighted relative total variance, unweighted relative total variance, or implied vol. Six
 starting points (one fixed, five from a fixed-seed generator); the best is kept. A fit that ends
 on a parameter bound is flagged and counted (`fits.on_bound_counts`). The unconstrained original is
@@ -122,9 +125,10 @@ violations. PCHIP has about half the held-out error of every SVI variant. The po
 `rho` and one `phi(theta)` shared by expiries from a few days to two years, underfits badly; a
 per-expiry `rho` (eSSVI) was not among the candidates.
 
-How fixed was the rule? It was written before the comparison on this data, but after results of
-an earlier version on 2025 data had been seen, and the model in use then was one of the
-candidates. After an independent review, two defects were fixed (the forward estimator above,
+The rule is not pre-registered: it was written after results of an earlier version on a 2025
+sample had been seen, and the model in use then was one of the candidates. What it does fix is the
+split: the model is chosen on the first half of the 2026 sessions and the second half is only
+reported. After an independent review, two defects were fixed (the forward estimator above,
 and the penalty scale for implied-vol residuals) and the comparison re-run; the choice did not
 change.
 
@@ -153,8 +157,12 @@ by `sigma sqrt(T)`, so the same bucket is deeper in the money for a short expiry
 
 - Butterfly: count of points with `g(k) < -1e-8` on a 201-point grid over each fitted expiry's
   observed k range.
-- Calendar: count of points where the longer of two consecutive fitted expiries has lower total
-  variance, on a 101-point grid over the k range both observe.
+- Calendar: over every pair of fitted expiries (not only neighbours), count of points where the
+  longer one has lower total variance, on a 101-point grid over the k range both observe.
+
+Thin expiries: an expiry whose fitted OTM strikes have a median traded volume below 10 lots is
+flagged `thin`. It is still fitted and counted everywhere; the report adds held-out errors on the
+other expiries alone, and the smile figure draws thin expiries dashed.
 
 ## 9. Rate sensitivity (`sensitivity.py`)
 

@@ -12,9 +12,11 @@ What this project cannot tell you, and why. Numbers refer to the committed windo
   neighbouring closes, prices held-out strikes with about half the SVI error, so close-price noise
   can account for at most that part. SVI's in-sample and held-out errors are almost equal: the
   rest is bias of a five-parameter smile, not overfitting.
-- **Inputs are not screened.** Any contract with volume is kept, including one-lot trades, and
-  closes are not checked for monotonicity or convexity in strike before fitting. On thin expiries
-  (e.g. far BankNifty months) this shows as a scatter of implied vols near the money.
+- **Inputs are not screened, only flagged.** Any contract with volume is kept, including one-lot
+  trades, and closes are not checked for monotonicity or convexity in strike before fitting.
+  Expiries whose median OTM volume is under 10 lots are flagged thin (e.g. BankNifty 2027-02-23 on
+  2026-12-04, median 2 lots, where implied vols within |k| < 0.05 scatter from 11.3% to 21.2%); they stay
+  in every number, and the report also gives held-out errors without them.
 - **Stale and missing prices.** A zero-volume contract carries the previous day's close (99.9% of
   such rows); those rows are dropped, which removes much of the far wings. In-the-money closes
   below the parity-implied intrinsic value are dropped too (all such drops are in the money).
@@ -38,9 +40,9 @@ What this project cannot tell you, and why. Numbers refer to the committed windo
   2026-11-23, -25, -26 and -27, so the 30-day ATM vol is not reported for those four sessions.
 - **Arbitrage checks are numerical and partly true by construction.** Non-negative variance and
   Lee's wing bound are built into the parameterisation, so "no violations" of those is not a
-  finding. Butterfly (g(k) >= 0) and calendar checks run on grids over the observed k range only;
-  the fit penalises the same conditions on a coarser grid. Zero violations means zero on those
-  grids, nothing more.
+  finding. Butterfly (g(k) >= 0) and calendar checks (every pair of expiries) run on grids over
+  the observed k range only; the fit penalises the same conditions on grids of its own. Zero
+  violations means zero on those grids, nothing more.
 - **SVI parameters are not identified.** The fitted curve is meaningful; the parameters are not
   (many fits end on a box bound, mostly the vertex `m`), so do not read parameter time series.
 - **The held-out test is an interpolation test.** It removes interior strikes. It does not test

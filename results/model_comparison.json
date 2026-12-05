@@ -27,7 +27,7 @@
   "tied": [
    "svi_vega"
   ],
-  "best_median_volpts": 0.14006970216243475
+  "best_median_volpts": 0.14175597569320852
  },
  "selection": {
   "NIFTY": {
@@ -44,10 +44,10 @@
    },
    "svi_vega": {
     "n": 4393,
-    "median_volpts": 0.12660610320045507,
-    "median_rel": 0.031184290614977662,
-    "median_pts": 0.8168875740580397,
-    "p90_volpts": 0.5368003545840436,
+    "median_volpts": 0.12789459586190766,
+    "median_rel": 0.031487826499602876,
+    "median_pts": 0.8231657605296627,
+    "p90_volpts": 0.5558564277023748,
     "butterfly": 0,
     "calendar": 0,
     "n_fits": 278,
@@ -55,10 +55,10 @@
    },
    "svi_none": {
     "n": 4393,
-    "median_volpts": 0.14609166686613273,
-    "median_rel": 0.03437581197780401,
-    "median_pts": 1.0101144698889755,
-    "p90_volpts": 0.664688902196938,
+    "median_volpts": 0.14588167042982603,
+    "median_rel": 0.0344437198570119,
+    "median_pts": 0.9955981734543684,
+    "p90_volpts": 0.6614146964632219,
     "butterfly": 0,
     "calendar": 0,
     "n_fits": 278,
@@ -66,14 +66,14 @@
    },
    "svi_iv": {
     "n": 4393,
-    "median_volpts": 0.13383378224449127,
-    "median_rel": 0.03172693662015304,
-    "median_pts": 0.8353895092874724,
-    "p90_volpts": 0.49106306180527637,
+    "median_volpts": 0.13629826040273407,
+    "median_rel": 0.03245900122517156,
+    "median_pts": 0.8481179949674802,
+    "p90_volpts": 0.5078895563187181,
     "butterfly": 0,
     "calendar": 0,
     "n_fits": 278,
-    "on_bound": 64
+    "on_bound": 62
    },
    "ssvi_vega": {
     "n": 4393,
@@ -130,10 +130,10 @@
    },
    "svi_vega": {
     "n": 1830,
-    "median_volpts": 0.16949003790509704,
-    "median_rel": 0.03202544282239174,
-    "median_pts": 3.341273731636363,
-    "p90_volpts": 0.6033171940751297,
+    "median_volpts": 0.16949003681494823,
+    "median_rel": 0.03201571006530393,
+    "median_pts": 3.3412742674790934,
+    "p90_volpts": 0.6033171943274329,
     "butterfly": 0,
     "calendar": 0,
     "n_fits": 103,
@@ -141,19 +141,19 @@
    },
    "svi_none": {
     "n": 1830,
-    "median_volpts": 0.21555766597467774,
+    "median_volpts": 0.2155576648337057,
     "median_rel": 0.03898618656586725,
-    "median_pts": 4.755785859240175,
+    "median_pts": 4.755786387439898,
     "p90_volpts": 0.5860962200632145,
     "butterfly": 0,
     "calendar": 0,
     "n_fits": 103,
-    "on_bound": 46
+    "on_bound": 45
    },
    "svi_iv": {
     "n": 1830,
     "median_volpts": 0.19658562516199143,
-    "median_rel": 0.03539643370441515,
+    "median_rel": 0.03539644682683738,
     "median_pts": 4.118162334937551,
     "p90_volpts": 0.5288795750478344,
     "butterfly": 0,
@@ -216,10 +216,10 @@
    },
    "svi_vega": {
     "n": 6223,
-    "median_volpts": 0.14006970216243475,
-    "median_rel": 0.031482827360623133,
-    "median_pts": 1.204697008306269,
-    "p90_volpts": 0.5548516137113948,
+    "median_volpts": 0.14175597569320852,
+    "median_rel": 0.03168533818432252,
+    "median_pts": 1.2118146139418684,
+    "p90_volpts": 0.5690321855723282,
     "butterfly": 0,
     "calendar": 0,
     "n_fits": 381,
@@ -227,25 +227,25 @@
    },
    "svi_none": {
     "n": 6223,
-    "median_volpts": 0.16409547293962934,
-    "median_rel": 0.03591437431257317,
-    "median_pts": 1.4470987528455868,
-    "p90_volpts": 0.6307948436478285,
+    "median_volpts": 0.16401776654498823,
+    "median_rel": 0.03595400156385643,
+    "median_pts": 1.4274318090552143,
+    "p90_volpts": 0.6292240733706561,
     "butterfly": 0,
     "calendar": 0,
     "n_fits": 381,
-    "on_bound": 119
+    "on_bound": 118
    },
    "svi_iv": {
     "n": 6223,
-    "median_volpts": 0.15012462567148,
-    "median_rel": 0.033062193604093695,
-    "median_pts": 1.2457790788652687,
-    "p90_volpts": 0.5030696165784909,
+    "median_volpts": 0.15194905031851447,
+    "median_rel": 0.0334867096513444,
+    "median_pts": 1.2538106006431065,
+    "p90_volpts": 0.5156568803465122,
     "butterfly": 0,
     "calendar": 0,
     "n_fits": 381,
-    "on_bound": 105
+    "on_bound": 103
    },
    "ssvi_vega": {
     "n": 6223,
@@ -298,42 +298,42 @@
     "median_pts": 1.1955794922618863,
     "p90_volpts": 0.583128128675985,
     "butterfly": 634,
-    "calendar": 97,
+    "calendar": 101,
     "n_fits": 292,
     "on_bound": 47
    },
    "svi_vega": {
     "n": 5412,
-    "median_volpts": 0.1771440450067982,
-    "median_rel": 0.03376602888869115,
-    "median_pts": 1.2458884294532382,
-    "p90_volpts": 0.6634653787628909,
+    "median_volpts": 0.17884831470671436,
+    "median_rel": 0.03414018271857461,
+    "median_pts": 1.2655796401852282,
+    "p90_volpts": 0.6658772978360689,
     "butterfly": 0,
     "calendar": 0,
     "n_fits": 293,
-    "on_bound": 124
+    "on_bound": 122
    },
    "svi_none": {
     "n": 5412,
-    "median_volpts": 0.20035054541894665,
-    "median_rel": 0.03866665564873507,
-    "median_pts": 1.3864642593323984,
-    "p90_volpts": 0.656789327478751,
+    "median_volpts": 0.19959854540643196,
+    "median_rel": 0.03857271121019931,
+    "median_pts": 1.382366579051812,
+    "p90_volpts": 0.6487948745155955,
     "butterfly": 0,
     "calendar": 0,
     "n_fits": 293,
-    "on_bound": 113
+    "on_bound": 114
    },
    "svi_iv": {
     "n": 5412,
-    "median_volpts": 0.1863469623033534,
-    "median_rel": 0.03544634511500673,
-    "median_pts": 1.2991306669933884,
-    "p90_volpts": 0.5928593052523675,
+    "median_volpts": 0.18715408549070667,
+    "median_rel": 0.03557085286875157,
+    "median_pts": 1.3088398637317118,
+    "p90_volpts": 0.6002501555546722,
     "butterfly": 0,
     "calendar": 0,
     "n_fits": 293,
-    "on_bound": 115
+    "on_bound": 112
    },
    "ssvi_vega": {
     "n": 5412,
@@ -390,10 +390,10 @@
    },
    "svi_vega": {
     "n": 2412,
-    "median_volpts": 0.1779967457196302,
-    "median_rel": 0.028881413996910625,
-    "median_pts": 4.121621642484875,
-    "p90_volpts": 0.5941642687911547,
+    "median_volpts": 0.17699024794958357,
+    "median_rel": 0.028612995161523762,
+    "median_pts": 4.124410130552459,
+    "p90_volpts": 0.5941642822169227,
     "butterfly": 0,
     "calendar": 0,
     "n_fits": 110,
@@ -401,9 +401,9 @@
    },
    "svi_none": {
     "n": 2412,
-    "median_volpts": 0.2243641544378311,
-    "median_rel": 0.03615008925336585,
-    "median_pts": 5.325786699971381,
+    "median_volpts": 0.22436415868711534,
+    "median_rel": 0.03615007231658808,
+    "median_pts": 5.319751496509959,
     "p90_volpts": 0.6255426022240671,
     "butterfly": 0,
     "calendar": 0,
@@ -413,13 +413,13 @@
    "svi_iv": {
     "n": 2412,
     "median_volpts": 0.20093803277536626,
-    "median_rel": 0.033069990012863926,
-    "median_pts": 4.599618342230926,
+    "median_rel": 0.03306998961717271,
+    "median_pts": 4.595596038671324,
     "p90_volpts": 0.5777656108172353,
     "butterfly": 0,
     "calendar": 0,
     "n_fits": 110,
-    "on_bound": 57
+    "on_bound": 56
    },
    "ssvi_vega": {
     "n": 2412,
@@ -470,42 +470,42 @@
     "median_pts": 1.6554519673213797,
     "p90_volpts": 0.5815959359961204,
     "butterfly": 657,
-    "calendar": 97,
+    "calendar": 101,
     "n_fits": 397,
     "on_bound": 60
    },
    "svi_vega": {
     "n": 7824,
-    "median_volpts": 0.17743718792102986,
-    "median_rel": 0.03223715040865967,
-    "median_pts": 1.7266192697939786,
-    "p90_volpts": 0.6450251803547863,
+    "median_volpts": 0.17838297505951423,
+    "median_rel": 0.03235200367110925,
+    "median_pts": 1.7555531663159911,
+    "p90_volpts": 0.646178254572594,
     "butterfly": 0,
     "calendar": 0,
     "n_fits": 403,
-    "on_bound": 182
+    "on_bound": 180
    },
    "svi_none": {
     "n": 7824,
-    "median_volpts": 0.20637839742139313,
-    "median_rel": 0.03777698142841365,
-    "median_pts": 1.9847660775345481,
-    "p90_volpts": 0.646260476033093,
+    "median_volpts": 0.20610118286678997,
+    "median_rel": 0.03772893076501952,
+    "median_pts": 1.9816536447560935,
+    "p90_volpts": 0.6401652121014715,
     "butterfly": 0,
     "calendar": 0,
     "n_fits": 403,
-    "on_bound": 170
+    "on_bound": 171
    },
    "svi_iv": {
     "n": 7824,
-    "median_volpts": 0.19104314306732512,
-    "median_rel": 0.03477870465421747,
-    "median_pts": 1.7922264561815666,
-    "p90_volpts": 0.5863020928352568,
+    "median_volpts": 0.1913674372898161,
+    "median_rel": 0.0348996805207769,
+    "median_pts": 1.8001112993278419,
+    "p90_volpts": 0.593774319628055,
     "butterfly": 0,
     "calendar": 0,
     "n_fits": 403,
-    "on_bound": 172
+    "on_bound": 168
    },
    "ssvi_vega": {
     "n": 7824,

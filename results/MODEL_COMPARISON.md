@@ -15,9 +15,9 @@ Columns: held-out errors are medians over the identical held-out strikes; butter
 | model | held-out pts | median abs IV error (vol pts) | p90 (vol pts) | median rel price error | median abs error (index pts) | butterfly | calendar | fits | fits on a bound |
 |---|---|---|---|---|---|---|---|---|---|
 | raw SVI (original, unconstrained) | 4393 | 0.121 | 0.468 | 2.94% | 0.75 | 623 | 44 | 278 | 25 |
-| constrained SVI, vega-weighted w | 4393 | 0.127 | 0.537 | 3.12% | 0.82 | 0 | 0 | 278 | 77 |
-| constrained SVI, unweighted w | 4393 | 0.146 | 0.665 | 3.44% | 1.01 | 0 | 0 | 278 | 73 |
-| constrained SVI, IV residuals | 4393 | 0.134 | 0.491 | 3.17% | 0.84 | 0 | 0 | 278 | 64 |
+| constrained SVI, vega-weighted w | 4393 | 0.128 | 0.556 | 3.15% | 0.82 | 0 | 0 | 278 | 77 |
+| constrained SVI, unweighted w | 4393 | 0.146 | 0.661 | 3.44% | 1.00 | 0 | 0 | 278 | 73 |
+| constrained SVI, IV residuals | 4393 | 0.136 | 0.508 | 3.25% | 0.85 | 0 | 0 | 278 | 62 |
 | SSVI, vega-weighted w | 4393 | 0.607 | 3.157 | 14.86% | 4.17 | 0 | 0 | 278 | 24 |
 | SSVI, unweighted w | 4393 | 1.363 | 4.538 | 28.45% | 9.20 | 0 | 0 | 278 | 29 |
 | SSVI, IV residuals | 4393 | 1.144 | 3.102 | 25.02% | 7.34 | 0 | 0 | 278 | 26 |
@@ -29,7 +29,7 @@ Columns: held-out errors are medians over the identical held-out strikes; butter
 |---|---|---|---|---|---|---|---|---|---|
 | raw SVI (original, unconstrained) | 1830 | 0.167 | 0.539 | 3.14% | 3.30 | 22 | 0 | 103 | 7 |
 | constrained SVI, vega-weighted w | 1830 | 0.169 | 0.603 | 3.20% | 3.34 | 0 | 0 | 103 | 45 |
-| constrained SVI, unweighted w | 1830 | 0.216 | 0.586 | 3.90% | 4.76 | 0 | 0 | 103 | 46 |
+| constrained SVI, unweighted w | 1830 | 0.216 | 0.586 | 3.90% | 4.76 | 0 | 0 | 103 | 45 |
 | constrained SVI, IV residuals | 1830 | 0.197 | 0.529 | 3.54% | 4.12 | 0 | 0 | 103 | 41 |
 | SSVI, vega-weighted w | 1830 | 0.436 | 2.363 | 8.01% | 9.35 | 0 | 0 | 103 | 23 |
 | SSVI, unweighted w | 1830 | 0.832 | 2.669 | 14.77% | 18.92 | 0 | 0 | 103 | 29 |
@@ -41,9 +41,9 @@ Columns: held-out errors are medians over the identical held-out strikes; butter
 | model | held-out pts | median abs IV error (vol pts) | p90 (vol pts) | median rel price error | median abs error (index pts) | butterfly | calendar | fits | fits on a bound |
 |---|---|---|---|---|---|---|---|---|---|
 | raw SVI (original, unconstrained) | 6223 | 0.135 | 0.490 | 2.98% | 1.12 | 645 | 44 | 381 | 32 |
-| constrained SVI, vega-weighted w | 6223 | 0.140 | 0.555 | 3.15% | 1.20 | 0 | 0 | 381 | 122 |
-| constrained SVI, unweighted w | 6223 | 0.164 | 0.631 | 3.59% | 1.45 | 0 | 0 | 381 | 119 |
-| constrained SVI, IV residuals | 6223 | 0.150 | 0.503 | 3.31% | 1.25 | 0 | 0 | 381 | 105 |
+| constrained SVI, vega-weighted w | 6223 | 0.142 | 0.569 | 3.17% | 1.21 | 0 | 0 | 381 | 122 |
+| constrained SVI, unweighted w | 6223 | 0.164 | 0.629 | 3.60% | 1.43 | 0 | 0 | 381 | 118 |
+| constrained SVI, IV residuals | 6223 | 0.152 | 0.516 | 3.35% | 1.25 | 0 | 0 | 381 | 103 |
 | SSVI, vega-weighted w | 6223 | 0.556 | 2.872 | 12.48% | 5.09 | 0 | 0 | 381 | 47 |
 | SSVI, unweighted w | 6223 | 1.188 | 4.080 | 24.45% | 11.72 | 0 | 0 | 381 | 58 |
 | SSVI, IV residuals | 6223 | 1.006 | 2.866 | 21.00% | 9.11 | 0 | 0 | 381 | 55 |
@@ -53,10 +53,10 @@ Columns: held-out errors are medians over the identical held-out strikes; butter
 
 | model | held-out pts | median abs IV error (vol pts) | p90 (vol pts) | median rel price error | median abs error (index pts) | butterfly | calendar | fits | fits on a bound |
 |---|---|---|---|---|---|---|---|---|---|
-| raw SVI (original, unconstrained) | 5412 | 0.170 | 0.583 | 3.26% | 1.20 | 634 | 97 | 292 | 47 |
-| constrained SVI, vega-weighted w | 5412 | 0.177 | 0.663 | 3.38% | 1.25 | 0 | 0 | 293 | 124 |
-| constrained SVI, unweighted w | 5412 | 0.200 | 0.657 | 3.87% | 1.39 | 0 | 0 | 293 | 113 |
-| constrained SVI, IV residuals | 5412 | 0.186 | 0.593 | 3.54% | 1.30 | 0 | 0 | 293 | 115 |
+| raw SVI (original, unconstrained) | 5412 | 0.170 | 0.583 | 3.26% | 1.20 | 634 | 101 | 292 | 47 |
+| constrained SVI, vega-weighted w | 5412 | 0.179 | 0.666 | 3.41% | 1.27 | 0 | 0 | 293 | 122 |
+| constrained SVI, unweighted w | 5412 | 0.200 | 0.649 | 3.86% | 1.38 | 0 | 0 | 293 | 114 |
+| constrained SVI, IV residuals | 5412 | 0.187 | 0.600 | 3.56% | 1.31 | 0 | 0 | 293 | 112 |
 | SSVI, vega-weighted w | 5412 | 0.874 | 3.810 | 16.96% | 6.82 | 0 | 0 | 293 | 21 |
 | SSVI, unweighted w | 5412 | 1.774 | 5.645 | 31.65% | 15.70 | 0 | 0 | 293 | 30 |
 | SSVI, IV residuals | 5412 | 1.349 | 3.946 | 24.77% | 11.00 | 0 | 0 | 293 | 29 |
@@ -67,9 +67,9 @@ Columns: held-out errors are medians over the identical held-out strikes; butter
 | model | held-out pts | median abs IV error (vol pts) | p90 (vol pts) | median rel price error | median abs error (index pts) | butterfly | calendar | fits | fits on a bound |
 |---|---|---|---|---|---|---|---|---|---|
 | raw SVI (original, unconstrained) | 2412 | 0.177 | 0.578 | 2.82% | 4.10 | 23 | 0 | 105 | 13 |
-| constrained SVI, vega-weighted w | 2412 | 0.178 | 0.594 | 2.89% | 4.12 | 0 | 0 | 110 | 58 |
-| constrained SVI, unweighted w | 2412 | 0.224 | 0.626 | 3.62% | 5.33 | 0 | 0 | 110 | 57 |
-| constrained SVI, IV residuals | 2412 | 0.201 | 0.578 | 3.31% | 4.60 | 0 | 0 | 110 | 57 |
+| constrained SVI, vega-weighted w | 2412 | 0.177 | 0.594 | 2.86% | 4.12 | 0 | 0 | 110 | 58 |
+| constrained SVI, unweighted w | 2412 | 0.224 | 0.626 | 3.62% | 5.32 | 0 | 0 | 110 | 57 |
+| constrained SVI, IV residuals | 2412 | 0.201 | 0.578 | 3.31% | 4.60 | 0 | 0 | 110 | 56 |
 | SSVI, vega-weighted w | 2412 | 0.544 | 3.886 | 8.62% | 13.03 | 0 | 0 | 110 | 27 |
 | SSVI, unweighted w | 2412 | 1.026 | 3.564 | 15.91% | 25.59 | 0 | 0 | 110 | 29 |
 | SSVI, IV residuals | 2412 | 0.846 | 3.117 | 14.44% | 20.83 | 0 | 0 | 110 | 30 |
@@ -79,10 +79,10 @@ Columns: held-out errors are medians over the identical held-out strikes; butter
 
 | model | held-out pts | median abs IV error (vol pts) | p90 (vol pts) | median rel price error | median abs error (index pts) | butterfly | calendar | fits | fits on a bound |
 |---|---|---|---|---|---|---|---|---|---|
-| raw SVI (original, unconstrained) | 7824 | 0.173 | 0.582 | 3.12% | 1.66 | 657 | 97 | 397 | 60 |
-| constrained SVI, vega-weighted w | 7824 | 0.177 | 0.645 | 3.22% | 1.73 | 0 | 0 | 403 | 182 |
-| constrained SVI, unweighted w | 7824 | 0.206 | 0.646 | 3.78% | 1.98 | 0 | 0 | 403 | 170 |
-| constrained SVI, IV residuals | 7824 | 0.191 | 0.586 | 3.48% | 1.79 | 0 | 0 | 403 | 172 |
+| raw SVI (original, unconstrained) | 7824 | 0.173 | 0.582 | 3.12% | 1.66 | 657 | 101 | 397 | 60 |
+| constrained SVI, vega-weighted w | 7824 | 0.178 | 0.646 | 3.24% | 1.76 | 0 | 0 | 403 | 180 |
+| constrained SVI, unweighted w | 7824 | 0.206 | 0.640 | 3.77% | 1.98 | 0 | 0 | 403 | 171 |
+| constrained SVI, IV residuals | 7824 | 0.191 | 0.594 | 3.49% | 1.80 | 0 | 0 | 403 | 168 |
 | SSVI, vega-weighted w | 7824 | 0.755 | 3.838 | 13.98% | 8.27 | 0 | 0 | 403 | 48 |
 | SSVI, unweighted w | 7824 | 1.491 | 5.197 | 25.83% | 19.01 | 0 | 0 | 403 | 59 |
 | SSVI, IV residuals | 7824 | 1.172 | 3.771 | 21.15% | 13.47 | 0 | 0 | 403 | 59 |
