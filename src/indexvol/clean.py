@@ -8,7 +8,7 @@ import numpy as np
 import pandas as pd
 
 from . import config
-from .forward import parity_forward
+from .forward import liquid_parity_forward
 from .iv import REASON_OK, implied_vol_vec
 from .pricing import black76_price
 
@@ -61,18 +61,16 @@ def futures_rows(df: pd.DataFrame, symbol: str) -> pd.DataFrame:
     )
 
 
-def _nearest_money_pairs(grp: pd.DataFrame, F_guess: float, n: int = 5):
+def _parity_pairs(grp: pd.DataFrame):
+    """Strikes where both a call and a put traded: (K, C, P, call volume, put volume)."""
     calls = grp[grp["opt_type"] == "C"].set_index("strike")
     puts = grp[grp["opt_type"] == "P"].set_index("strike")
-    common = calls.index.intersection(puts.index)
-    if common.empty:
+    common = np.sort(np.asarray(calls.index.intersection(puts.index), dtype=float))
+    if common.size == 0:
         return None
-    common = np.sort(np.asarray(common, dtype=float))
-    order = np.argsort(np.abs(common - F_guess))
-    chosen = common[order[:n]]
-    calls = calls.loc[chosen]
-    puts = puts.loc[chosen]
-    return chosen, calls["close"].to_numpy(), puts["close"].to_numpy()
+    c, p = calls.loc[common], puts.loc[common]
+    return (common, c["close"].to_numpy(), p["close"].to_numpy(), c["volume"].to_numpy(),
+            p["volume"].to_numpy())
 
 
 def _interp_futures_forward(futures: pd.DataFrame, T: float, trade_date: str) -> float | None:
@@ -135,16 +133,19 @@ def build_snapshot(df: pd.DataFrame, symbol: str, date: str, rate: float | None 
 
     for expiry, grp in opts.groupby("expiry"):
         T = float(grp["T"].iloc[0])
-        if grp["underlying"].notna().any():
+        # centre the pair search on the same-expiry future if there is one, else on the index
+        fut_centre = fut_by_exp.get(expiry)
+        if fut_centre is not None and pd.notna(fut_centre):
+            guess = float(fut_centre)
+        elif grp["underlying"].notna().any():
             guess = float(grp["underlying"].median())
         else:
             guess = F_guess_underlying
-        pairs = _nearest_money_pairs(grp, guess)
+        pairs = _parity_pairs(grp)
         fwd = np.nan
         method = "none"
         if pairs is not None:
-            strikes, c, p = pairs
-            fwd = parity_forward(strikes, c, p, T, rate)
+            fwd = liquid_parity_forward(*pairs, T, rate, centre=guess)
             if np.isfinite(fwd):
                 method = "parity"
         if not np.isfinite(fwd):

@@ -42,7 +42,10 @@ def test_build_snapshot_explicit_rate_changes_forward(synthetic_frame):
     df = synthetic_frame(F=24537.5)  # off-strike, so C - P != 0 at the middle strike
     f_lo = next(iter(build_snapshot(df, "NIFTY", "2025-11-03", rate=0.045).forwards.values()))
     f_hi = next(iter(build_snapshot(df, "NIFTY", "2025-11-03", rate=0.065).forwards.values()))
-    assert f_lo != f_hi
+    # Each pair gives K + (F - K) e^{(r - 0.055)T} for SYNTHETIC prices made at 5.5%: the rate
+    # moves the estimate by (F - K)(e^{0.01 T} - e^{-0.01 T}), a small fraction of a point
+    # here, up or down depending on which side of F the median pair sits.
+    assert 0 < abs(f_hi - f_lo) < 1.0
 
 
 def test_sensitivity_passes_rate_without_mutating_config(synthetic_frame):
