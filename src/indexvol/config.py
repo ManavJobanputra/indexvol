@@ -51,10 +51,14 @@ SYMBOLS = ("NIFTY", "BANKNIFTY")
 # from an interpolation. Chosen from that rule, not tuned on results.
 MIN_STRIKES_FOR_SVI = 10
 
+# Smile model used for the published surface (see surface.MODELS). Chosen by the evaluation rule
+# in `indexvol compare` on the selection half of the sessions.
+SURFACE_MODEL = "svi_vega"
+
 # Days per year for converting calendar days to year fractions (ACT/365).
 DAYS_PER_YEAR = 365.0
 
 # Sessions used for the committed report: an explicit, inclusive trade-date window so that the
 # report is reproducible whatever else sits in data/raw/. Set when the data was fetched.
-REPORT_START = "2025-10-29"
-REPORT_END = "2025-11-28"
+REPORT_START = "2026-09-07"
+REPORT_END = "2026-12-04"

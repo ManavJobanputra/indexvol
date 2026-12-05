@@ -2,64 +2,79 @@
 
 ## Source
 
-End-of-day NSE F&O bhavcopy, UDiFF format, one ZIP per trading session:
+End-of-day NSE F&O bhavcopy (UDiFF format), one ZIP per trading session:
 
 ```
 https://nsearchives.nseindia.com/content/fo/BhavCopy_NSE_FO_0_0_0_YYYYMMDD_F_0000.csv.zip
 ```
 
-and India VIX from the same host:
+and the daily index close file, which carries India VIX:
 
 ```
 https://nsearchives.nseindia.com/content/indices/ind_close_all_DDMMYYYY.csv
 ```
 
-Requests set a desktop browser `User-Agent` and `Referer: https://www.nseindia.com/`, are made
-sequentially at most once per second, retry with exponential backoff, and are cached unchanged at
-`data/raw/<original file name>`. A cache hit never touches the network. Holidays and missing files
-are recorded in the fetch result, never filled in.
-
-Files are fetched by `indexvol fetch` (`src/indexvol/data.py`). No live option-chain endpoint is
-used.
-
-## Columns used
-
-| Column | Meaning |
-|---|---|
-| `TradDt` | Trade date of the session |
-| `FinInstrmTp` | Instrument type: `IDO` index options, `IDF` index futures |
-| `TckrSymb` | Underlying symbol (`NIFTY`, `BANKNIFTY`, ...) |
-| `XpryDt` | Expiry date |
-| `StrkPric` | Strike price |
-| `OptnTp` | `CE` / `PE` (mapped to `C` / `P`) |
-| `ClsPric` | Last traded close price (the price used throughout) |
-| `SttlmPric` | Daily settlement price |
-| `UndrlygPric` | Underlying index close |
-| `OpnIntrst` | Open interest |
-| `TtlTradgVol` | Total traded volume |
-| `NewBrdLotQty` | Lot size |
-
-Index options are confirmed as `FinInstrmTp == "IDO"` and index futures as `"IDF"` by inspecting a
-downloaded file, not assumed.
-
-## Close vs settlement
-
-NSE documentation describes `ClsPric` as the last traded price of the day (or the close of the
-session for that contract) and `SttlmPric` as the exchange's daily settlement price. The settlement
-price for index options is derived by the exchange from the settlement price of the underlying
-futures using a proprietary method.
-
-**What was verified from the file:** for liquid strikes `ClsPric` and `SttlmPric` often differ, and
-`SttlmPric` is frequently the smoother series. Illiquid strikes have `TtlTradgVol == 0` but still
-carry a `ClsPric` (often a stale carry-over) and a `SttlmPric`.
-
-**What could not be verified:** the exact settlement algorithm, and whether `ClsPric` on a
-zero-volume strike is a genuine close or a stale previous print. We therefore filter zero-volume
-rows and use `ClsPric` as the observed price. Every reported surface error is against this close;
-the data carries **no bid/ask**, so there is no mid price and no half-spread.
+`indexvol fetch` (`src/indexvol/data.py`, the only module that touches the network) requests these
+at most once per second, caches each file unchanged under `data/raw/`, and never re-downloads a
+cached file. A weekday with no file (HTTP 404) is recorded as a holiday. A refusal (HTTP 401, 403
+or 429) stops the run; it is never retried around. The command prints the date range it holds and
+warns when the newest session is more than seven days old.
 
 ## Sample
 
-The committed results cover the 20 most recent sessions retrieved at build time (2025-10-29 through
-2025-11-28), except 2025-11-05 which is a market holiday (no file on the server). The exact set is
-whatever `data/raw/` contains; `indexvol report` enumerates it.
+The committed results use the window in `config.REPORT_START` / `config.REPORT_END`: 60 trading
+sessions from 2026-09-07 to 2026-12-04, the latest available when the data was fetched
+(2026-12-05). Weekdays without a file in that span: 2026-09-14, 2026-10-02, 2026-10-20,
+2026-11-10, 2026-11-24. An earlier 22-session window (2025-10-29 to 2025-11-28) used by the first
+version is still in `data/raw/` but is not part of the committed numbers.
+
+## File format, as checked
+
+A 2026 file (2026-12-04) was inspected before the parser was trusted: 34 columns, the same header
+as the 2025 files; index options are `FinInstrmTp == "IDO"` and index futures `"IDF"`. In the
+sample, NIFTY has weekly expiries (Tuesdays) plus monthly and long-dated ones; BankNifty has
+monthly and longer expiries only. All 60 files parse with the same header and their `TradDt`
+matches the file name.
+
+| Column | Used as |
+|---|---|
+| `TradDt` | trade date |
+| `FinInstrmTp` | `IDO` options, `IDF` futures |
+| `TckrSymb` | `NIFTY`, `BANKNIFTY` |
+| `XpryDt` | expiry date |
+| `StrkPric` | strike |
+| `OptnTp` | `CE` / `PE` |
+| `ClsPric` | the option price used everywhere (close price) |
+| `UndrlygPric` | index level, used only to find the strikes nearest the money |
+| `TtlTradgVol` | volume; zero-volume rows are dropped |
+| `SttlmPric`, `LastPric`, `PrvsClsgPric` | only for the checks below |
+
+## What the close price is (measured)
+
+NSE's exact definition of `ClsPric` and `SttlmPric` for options was not verified from an exchange
+document, so we state only what the files show. Over the 60 sessions (both symbols, from
+`price_fields` in `results/metrics.json`):
+
+- Zero-volume rows: the close equals the previous day's close in 77,573 of 77,644 rows (99.9%).
+  It is a stale carry-over, not a price from that day. These rows are dropped.
+- Traded rows: the close equals the settlement price in 77,020 of 100,018 rows (77%) and the last
+  traded price in only 29,813 (30%). So the close is not simply the last trade.
+
+There is no bid or ask in the file. Every error in this project is measured against the close
+price; there is no mid and no half-spread.
+
+## Interest rate
+
+No risk-free curve is in the data. We use the RBI policy repo rate in force on each trade date
+(`config.RATE_SCHEDULE`), as a continuously-compounded rate. Each change was checked on
+rbi.org.in:
+
+| from trade date | repo rate | source |
+|---|---|---|
+| 2025-06-06 | 5.50% | Governor's Statement, 6 June 2025 |
+| 2025-12-05 | 5.25% | Governor's Statement, 5 December 2025 |
+| 2026-10-07 | 5.50% | Governor's Statement, 7 October 2026 |
+| 2026-12-04 | 6.00% | Governor's Statement, 4 December 2026 |
+
+The rate enters mainly through discounting: the forward is backed out of put-call parity, so most
+of a rate change cancels. The report shows the 30-day ATM vol at +/-100 bp.

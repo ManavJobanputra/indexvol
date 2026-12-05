@@ -42,21 +42,21 @@ The tables below are generated from `results/metrics.json` by `indexvol report`;
 by hand.
 
 <!-- BEGIN RESULTS -->
-Sessions: 22 trading days, 2025-10-29 to 2025-11-28, both symbols. Model: constrained raw SVI per expiry (Lee bound, butterfly and calendar penalties), total variance linear in T, no extrapolation.
+Sessions: 60 trading days, 2026-09-07 to 2026-12-04, both symbols. Model: constrained raw SVI per expiry (Lee bound, butterfly and calendar penalties), total variance linear in T, no extrapolation.
 
 | | NIFTY | BANKNIFTY |
 |---|---|---|
-| option rows per session (median) | 1562 | 951 |
-| IVs solved per session, min / median / max | 720 / 884 / 1063 | 285 / 393 / 501 |
-| of which OTM and fitted, median | 549 | 235 |
-| expiries fitted / seen (fewer than 10 strikes: not fitted) | 213 / 220 | 56 / 87 |
-| SVI fit error vs close, median (in sample) | 3.14%, 1.11 pts, 0.128 vol pts | 3.29%, 1.71 pts, 0.131 vol pts |
-| SVI held-out strikes, median | 3.15%, 1.10 pts, 0.131 vol pts (n=2820) | 3.34%, 1.73 pts, 0.131 vol pts (n=1235) |
-| PCHIP held-out strikes, median | 1.64%, 0.47 pts, 0.060 vol pts (n=2820) | 1.64%, 0.75 pts, 0.066 vol pts (n=1235) |
+| option rows per session (median) | 1882 | 958 |
+| IVs solved per session, min / median / max | 696 / 1020 / 1416 | 252 / 445 / 734 |
+| of which OTM and fitted, median | 697 | 306 |
+| expiries fitted / seen (fewer than 10 strikes: not fitted) | 581 / 702 | 213 / 240 |
+| SVI fit error vs close, median (in sample) | 3.23%, 0.99 pts, 0.151 vol pts | 3.05%, 3.74 pts, 0.173 vol pts |
+| SVI held-out strikes, median | 3.28%, 1.03 pts, 0.153 vol pts (n=9810) | 3.03%, 3.85 pts, 0.177 vol pts (n=4281) |
+| PCHIP held-out strikes, median | 1.66%, 0.48 pts, 0.077 vol pts (n=9810) | 1.48%, 1.44 pts, 0.085 vol pts (n=4281) |
 | butterfly violations (grid points, all sessions) | 0 (0 sessions) | 0 (0 sessions) |
 | calendar violations (grid points, all sessions) | 0 (0 sessions) | 0 (0 sessions) |
-| fits ending on a parameter bound | 137 | 35 |
-| futures vs parity forward, median gap | -1.8 bp | 0.8 bp |
+| fits ending on a parameter bound | 214 | 105 |
+| futures vs parity forward, median gap | 0.2 bp | 1.5 bp |
 
 Errors are medians over all points pooled across sessions, measured against the exchange close price (the data has no bid/ask, so there is no mid). Held-out: every fourth strike of each expiry is removed, the smiles are refitted on the rest, and both models are scored on the same held-out strikes.
 
@@ -64,8 +64,8 @@ Rate sensitivity of 30-day ATM implied vol to the assumed rate (+/-100 bp), medi
 
 | symbol | sessions | base | -100 bp | +100 bp |
 |---|---|---|---|---|
-| NIFTY | 3 | 10.83% | -0.006 vol pts | +0.006 vol pts |
-| BANKNIFTY | 2 | 11.25% | -0.007 vol pts | +0.007 vol pts |
+| NIFTY | 3 | 13.48% | -0.008 vol pts | +0.008 vol pts |
+| BANKNIFTY | 3 | 14.81% | -0.008 vol pts | +0.008 vol pts |
 <!-- END RESULTS -->
 
 See `results/SUMMARY.md` for the full per-session breakdown.

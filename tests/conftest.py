@@ -36,6 +36,7 @@ def make_synthetic_frame(
                     "TradDt": trade, "FinInstrmTp": "IDO", "TckrSymb": symbol,
                     "XpryDt": expiry, "StrkPric": f"{K:.2f}", "OptnTp": code,
                     "ClsPric": f"{price:.4f}", "SttlmPric": f"{price:.4f}",
+                    "LastPric": f"{price:.4f}", "PrvsClsgPric": f"{price:.4f}",
                     "UndrlygPric": f"{F:.2f}", "OpnIntrst": "100", "TtlTradgVol": "500",
                     "NewBrdLotQty": "75",
                 })

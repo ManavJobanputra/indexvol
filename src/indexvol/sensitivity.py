@@ -16,7 +16,7 @@ from . import config
 from .clean import build_snapshot
 from .data import bhavcopy_path, read_bhavcopy
 from .metrics import select_otm, vega_column
-from .surface import Surface, fit_expiries
+from .surface import Surface, fit_model
 
 SHIFT = 0.01
 
@@ -29,7 +29,7 @@ def atm_iv_at_rate(df, symbol: str, date: str, rate: float, **fit_kwargs):
     if otm.empty:
         return None
     otm = otm.assign(vega=vega_column(otm, rate))
-    surf = Surface(fit_expiries(otm, **fit_kwargs))
+    surf = Surface(fit_model(otm, **fit_kwargs))
     if not surf.fits:
         return None
     v = float(np.asarray(surf.iv(0.0, 30.0 / config.DAYS_PER_YEAR)).ravel()[0])

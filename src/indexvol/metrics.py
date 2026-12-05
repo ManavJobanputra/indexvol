@@ -24,7 +24,7 @@ from .clean import build_snapshot
 from .data import bhavcopy_path, read_bhavcopy, read_vix, vix_path
 from .greeks import contract_greeks
 from .pricing import black76_greeks_arr, black76_price
-from .surface import Surface, fit_expiries
+from .surface import Surface, fit_model
 
 logger = logging.getLogger(__name__)
 
@@ -106,11 +106,8 @@ def _concat(parts):
     return {k: np.concatenate([p[k] for p in parts]) for k in keys}
 
 
-def holdout_errors(otm: pd.DataFrame, rate: float, constrained: bool = True,
-                   models=("svi", "pchip"), **fit_kwargs) -> dict:
-    """Leave out every fourth strike of each expiry, refit every model on the rest, and score the
-    held-out strikes. Only points that every model can price are kept, so all models are scored
-    on exactly the same set."""
+def split_holdout(otm: pd.DataFrame):
+    """(train, test): every fourth strike of each expiry (one row per strike) is held out."""
     otm = otm[np.isfinite(otm["iv"]) & (otm["iv"] > 0)]
     train_parts, test_parts = [], []
     for _, g in otm.groupby("expiry", sort=True):
@@ -121,10 +118,19 @@ def holdout_errors(otm: pd.DataFrame, rate: float, constrained: bool = True,
         train_parts.append(g[~held])
         test_parts.append(g[held])
     if not train_parts:
+        return otm.iloc[:0], otm.iloc[:0]
+    return pd.concat(train_parts), pd.concat(test_parts)
+
+
+def holdout_errors(otm: pd.DataFrame, rate: float, model: str | None = None,
+                   models=("svi", "pchip"), **fit_kwargs) -> dict:
+    """Leave out every fourth strike of each expiry, refit every model on the rest, and score the
+    held-out strikes. Only points that every model can price are kept, so all models are scored
+    on exactly the same set."""
+    train, test = split_holdout(otm)
+    if train.empty:
         return {m: _concat([]) for m in models}
-    train = pd.concat(train_parts)
-    test = pd.concat(test_parts)
-    fits = {f.expiry: f for f in fit_expiries(train, constrained=constrained, **fit_kwargs)}
+    fits = {f.expiry: f for f in fit_model(train, model, **fit_kwargs)}
     per_model = {m: [] for m in models}
     for expiry, g in test.groupby("expiry", sort=True):
         fit = fits.get(expiry)
@@ -202,8 +208,29 @@ def _fit_summary(fits) -> dict:
     }
 
 
+def price_field_checks(df: pd.DataFrame, symbol: str) -> dict:
+    """What the close price is, measured on the file itself (NSE's method is not documented here).
+
+    Counts, over the symbol's option rows: zero-volume rows whose close equals the previous day's
+    close (a stale carry-over), and traded rows whose close equals the settlement price or the
+    last traded price.
+    """
+    sub = df[(df["FinInstrmTp"] == "IDO") & (df["TckrSymb"] == symbol)]
+    num = {c: pd.to_numeric(sub[c], errors="coerce")
+           for c in ("ClsPric", "SttlmPric", "LastPric", "PrvsClsgPric", "TtlTradgVol")}
+    traded = num["TtlTradgVol"] > 0
+    return {
+        "zero_volume_rows": int((~traded).sum()),
+        "zero_volume_close_eq_prev_close": int((num["ClsPric"] == num["PrvsClsgPric"])[~traded]
+                                               .sum()),
+        "traded_rows": int(traded.sum()),
+        "traded_close_eq_settle": int((num["ClsPric"] == num["SttlmPric"])[traded].sum()),
+        "traded_close_eq_last": int((num["ClsPric"] == num["LastPric"])[traded].sum()),
+    }
+
+
 def snapshot_result(df: pd.DataFrame, symbol: str, date: str, raw_dir: Path,
-                    rate: float | None = None, constrained: bool = True, holdout: bool = True,
+                    rate: float | None = None, model: str | None = None, holdout: bool = True,
                     **fit_kwargs):
     """Run the full pipeline for one (date, symbol). Returns (metrics, extras)."""
     snap = build_snapshot(df, symbol, date, rate=rate)
@@ -213,12 +240,12 @@ def snapshot_result(df: pd.DataFrame, symbol: str, date: str, raw_dir: Path,
     otm = select_otm(converged)
     if len(otm):
         otm["vega"] = vega_column(otm, rate)
-    fits = fit_expiries(otm, constrained=constrained, **fit_kwargs) if len(otm) else []
+    model = model or config.SURFACE_MODEL
+    fits = fit_model(otm, model, **fit_kwargs) if len(otm) else []
     surface = Surface(fits)
 
     fe = fit_errors(fits, otm, rate)
-    ho = holdout_errors(otm, rate, constrained=constrained, **fit_kwargs) if holdout and len(otm) \
-        else {}
+    ho = holdout_errors(otm, rate, model=model, **fit_kwargs) if holdout and len(otm) else {}
 
     atm_iv_30d = None
     if surface.fits:
@@ -230,11 +257,13 @@ def snapshot_result(df: pd.DataFrame, symbol: str, date: str, raw_dir: Path,
         "date": date,
         "symbol": symbol,
         "rate": rate,
+        "model": model,
         "n_rows": int(snap.n_rows),
         "n_after_filters": int(len(rows)),
         "n_iv_converged": int(len(converged)),
         "n_iv_converged_otm": int(len(otm)),
         "drop_reasons": dict(sorted(snap.drop_reasons.items())),
+        "price_fields": price_field_checks(df, symbol),
         "forwards": snap.forward_table,
         "futures_gap_bp_median": _med(gaps),
         "solver_roundtrip_max_abs_price_error":
@@ -288,7 +317,7 @@ def contract_greeks_table(extras) -> pd.DataFrame:
     return g[cols].sort_values(["expiry", "strike"]).reset_index(drop=True)
 
 
-def process_date(raw_dir: Path, date: str, constrained: bool = True, **fit_kwargs):
+def process_date(raw_dir: Path, date: str, model: str | None = None, **fit_kwargs):
     """All symbols for one date. Returns (snapshots, extras, failures); never raises."""
     snapshots, extras, failures = [], [], []
     path = bhavcopy_path(raw_dir, dt.date.fromisoformat(date))
@@ -301,8 +330,7 @@ def process_date(raw_dir: Path, date: str, constrained: bool = True, **fit_kwarg
         return snapshots, extras, failures
     for symbol in config.SYMBOLS:
         try:
-            m, ex = snapshot_result(df, symbol, date, raw_dir, constrained=constrained,
-                                    **fit_kwargs)
+            m, ex = snapshot_result(df, symbol, date, raw_dir, model=model, **fit_kwargs)
         except Exception as exc:  # noqa: BLE001 - recorded in the output, not swallowed
             failures.append({"date": date, "symbol": symbol, "stage": "snapshot",
                              "error": f"{type(exc).__name__}: {exc}",
@@ -319,7 +347,7 @@ def process_date(raw_dir: Path, date: str, constrained: bool = True, **fit_kwarg
 
 
 def run_all(raw_dir: Path, start: str | None = None, end: str | None = None,
-            processes: int = 1, constrained: bool = True, **fit_kwargs) -> tuple[dict, list]:
+            processes: int = 1, model: str | None = None, **fit_kwargs) -> tuple[dict, list]:
     """Process every cached session in [start, end] for both symbols.
 
     Returns ({"snapshots": [...], "failures": [...]}, extras_list). Failures are recorded, logged
@@ -330,11 +358,11 @@ def run_all(raw_dir: Path, start: str | None = None, end: str | None = None,
     if processes > 1 and len(dates) > 1:
         from concurrent.futures import ProcessPoolExecutor
         with ProcessPoolExecutor(max_workers=processes) as pool:
-            futs = [pool.submit(process_date, raw_dir, d, constrained, **fit_kwargs)
+            futs = [pool.submit(process_date, raw_dir, d, model, **fit_kwargs)
                     for d in dates]
             results = [f.result() for f in futs]  # in date order, deterministic
     else:
-        results = [process_date(raw_dir, d, constrained, **fit_kwargs) for d in dates]
+        results = [process_date(raw_dir, d, model, **fit_kwargs) for d in dates]
     snapshots, extras_list, failures = [], [], []
     for s, e, f in results:
         snapshots.extend(s)

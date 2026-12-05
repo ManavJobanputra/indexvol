@@ -85,6 +85,10 @@ def summarise(metrics: dict, extras_list) -> dict:
             "sessions_with_calendar": int(sum(x["calendar_violations"] > 0 for x in s)),
             "futures_gap_bp_median": _med([x["futures_gap_bp_median"] for x in s]),
             "atm_iv_30d_missing": [x["date"] for x in s if x["atm_iv_30d"] is None],
+            "price_fields": {k: int(sum(x["price_fields"][k] for x in s))
+                             for k in s[0]["price_fields"]},
+            "drop_reasons": {k: int(sum(x["drop_reasons"].get(k, 0) for x in s))
+                             for k in sorted({r for x in s for r in x["drop_reasons"]})},
         }
     return per_symbol
 

@@ -139,3 +139,51 @@ class Surface:
     def iv(self, k, T):
         w = self.total_variance(k, T)
         return iv_from_total_variance(w, np.broadcast_to(np.asarray(T, dtype=float), w.shape))
+
+
+# --- model registry ------------------------------------------------------------------------------
+# Each smile model is a name -> fitting recipe. "svi_*" are per-expiry constrained SVI fits with
+# different residual weightings, "raw_svi" the original unconstrained fit, "ssvi_*" one joint SSVI
+# surface. PCHIP is not a surface model here: every ExpiryFit carries its own PCHIP baseline.
+MODELS = {
+    "raw_svi": {"kind": "svi", "constrained": False, "weighting": "vega"},
+    "svi_vega": {"kind": "svi", "constrained": True, "weighting": "vega"},
+    "svi_none": {"kind": "svi", "constrained": True, "weighting": "none"},
+    "svi_iv": {"kind": "svi", "constrained": True, "weighting": "iv"},
+    "ssvi_vega": {"kind": "ssvi", "weighting": "vega"},
+    "ssvi_none": {"kind": "ssvi", "weighting": "none"},
+    "ssvi_iv": {"kind": "ssvi", "weighting": "iv"},
+}
+
+
+def fit_model(rows: pd.DataFrame, model: str | None = None, **fit_kwargs) -> list[ExpiryFit]:
+    """Fit the named model (default ``config.SURFACE_MODEL``) to OTM rows of one snapshot."""
+    model = model or config.SURFACE_MODEL
+    spec = MODELS[model]
+    if spec["kind"] == "svi":
+        return fit_expiries(rows, constrained=spec["constrained"], weighting=spec["weighting"],
+                            **fit_kwargs)
+    return _fit_ssvi_expiries(rows, spec["weighting"], **fit_kwargs)
+
+
+def _fit_ssvi_expiries(rows, weighting, min_strikes=None, **fit_kwargs) -> list[ExpiryFit]:
+    from .ssvi import fit_ssvi
+
+    # same expiries, points and PCHIP baselines as the SVI path; only the smiles differ
+    base = fit_expiries(rows, constrained=True, calendar=False, min_strikes=10**9)
+    min_strikes = config.MIN_STRIKES_FOR_SVI if min_strikes is None else min_strikes
+    eligible = [f for f in base if len(f.ks) >= min_strikes]
+    for f in base:
+        f.status = "too_few_points" if len(f.ks) < min_strikes else "ok"
+    if not eligible:
+        return base
+    fit = fit_ssvi([(f.T, f.ks, f.ivs, f.vegas) for f in eligible], weighting=weighting,
+                   **{k: v for k, v in fit_kwargs.items() if k in ("seed", "n_starts")})
+    if fit is None:
+        for f in eligible:
+            f.status = "optimiser_failed"
+        return base
+    for f, sl in zip(sorted(eligible, key=lambda f: f.T), fit.slices(), strict=True):
+        sl.n_points = len(f.ks)
+        f.params = sl
+    return base

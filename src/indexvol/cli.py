@@ -75,6 +75,24 @@ def cmd_report(args) -> int:
     return 1 if m["failures"] else 0
 
 
+def cmd_compare(args) -> int:
+    import os
+
+    from .compare import compare_report, markdown
+    from .metrics import clean_floats
+    start, end = args.start or config.REPORT_START, args.end or config.REPORT_END
+    res = clean_floats(compare_report(DATA_RAW, start, end,
+                                      processes=args.processes or min(8, os.cpu_count() or 1)))
+    RESULTS.mkdir(parents=True, exist_ok=True)
+    (RESULTS / "model_comparison.json").write_text(json.dumps(res, indent=1) + "\n")
+    (RESULTS / "MODEL_COMPARISON.md").write_text(markdown(res))
+    print(markdown(res))
+    chosen = res["decision"]["chosen"]
+    if chosen != config.SURFACE_MODEL:
+        print(f"NOTE: the rule picks {chosen}; config.SURFACE_MODEL is {config.SURFACE_MODEL}")
+    return 0
+
+
 def main(argv=None) -> int:
     parser = argparse.ArgumentParser(prog="indexvol", description=__doc__)
     sub = parser.add_subparsers(dest="command", required=True)
@@ -94,6 +112,12 @@ def main(argv=None) -> int:
     p_report.add_argument("--processes", type=int, help="worker processes (default: cores, max 8)")
     p_report.add_argument("--no-figures", action="store_true", help="skip figure generation")
     p_report.set_defaults(func=cmd_report)
+
+    p_cmp = sub.add_parser("compare", help="model comparison with the pre-registered rule")
+    p_cmp.add_argument("--start")
+    p_cmp.add_argument("--end")
+    p_cmp.add_argument("--processes", type=int)
+    p_cmp.set_defaults(func=cmd_compare)
 
     args = parser.parse_args(argv)
     return args.func(args)
