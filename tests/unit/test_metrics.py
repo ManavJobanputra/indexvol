@@ -76,3 +76,17 @@ def test_parallel_run_matches_serial_exactly(tmp_path):
     serial, _ = run_all(tmp_path, processes=1)
     parallel, _ = run_all(tmp_path, processes=2)
     assert serial == parallel
+
+
+def test_thin_expiries_are_flagged_and_reported_separately(tmp_path):
+    """SYNTHETIC: one expiry trades 500 lots per strike, the other 2; the thin one is flagged and
+    the liquid-only holdout excludes its points."""
+    df = make_synthetic_frame(smile=_smile, expiries=(("2025-11-20", 0.15), ("2025-12-03", 0.16)))
+    df.loc[df["XpryDt"] == "2025-12-03", "TtlTradgVol"] = "2"
+    m, ex = snapshot_result(df, "NIFTY", "2025-11-03", tmp_path)
+    assert m["fits"]["n_thin"] == 1
+    thin = {f.expiry: f.thin for f in ex["fits"]}
+    assert thin == {"2025-11-20": False, "2025-12-03": True}
+    h = ex["holdout_errors"]["svi"]
+    assert h["thin"].any() and (~h["thin"]).any()
+    assert m["holdout_liquid"]["svi"]["n"] == int((~h["thin"]).sum())

@@ -1,4 +1,4 @@
-"""The pre-registered model-selection rule. SYNTHETIC inputs only."""
+"""The model-selection rule. SYNTHETIC inputs only."""
 
 from conftest import make_synthetic_frame
 

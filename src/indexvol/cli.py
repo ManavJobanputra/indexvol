@@ -113,7 +113,8 @@ def main(argv=None) -> int:
     p_report.add_argument("--no-figures", action="store_true", help="skip figure generation")
     p_report.set_defaults(func=cmd_report)
 
-    p_cmp = sub.add_parser("compare", help="model comparison with the pre-registered rule")
+    p_cmp = sub.add_parser(
+        "compare", help="model comparison: choose on the first half of sessions, report the rest")
     p_cmp.add_argument("--start")
     p_cmp.add_argument("--end")
     p_cmp.add_argument("--processes", type=int)

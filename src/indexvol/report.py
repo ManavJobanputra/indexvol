@@ -1,4 +1,4 @@
-"""Report: deterministic regeneration of results/ and docs/figures/ from cached raw data.
+"""Report: regeneration of results/ and docs/figures/ from cached raw data (fixed seeds).
 
 Everything written here is computed from ``data/raw/`` by the code in this package. The README
 results block is generated from the same ``metrics.json`` that is written to ``results/``.
@@ -27,7 +27,7 @@ def _med(vals):
     return float(np.median(vals)) if vals else None
 
 
-def _pooled(extras_list, symbol: str, key: str) -> dict:
+def _pooled(extras_list, symbol: str, key: str, liquid_only: bool = False) -> dict:
     """Pool per-point errors over every snapshot of ``symbol``."""
     out = {}
     for e in extras_list:
@@ -36,8 +36,9 @@ def _pooled(extras_list, symbol: str, key: str) -> dict:
         errs = {"svi": e["fit_errors"]} if key == "fit_errors" else e[key]
         for model, d in errs.items():
             acc = out.setdefault(model, {"rel": [], "pts": [], "volpts": []})
+            keep = ~d["thin"] if liquid_only else np.ones(len(d["rel"]), dtype=bool)
             for m in acc:
-                acc[m].append(d[m])
+                acc[m].append(d[m][keep])
     res = {}
     for model, acc in out.items():
         rel, pts, vp = (np.concatenate(acc[m]) if acc[m] else np.array([])
@@ -97,6 +98,8 @@ def summarise(metrics: dict, extras_list) -> dict:
             "fits_lee_breach": int(sum(f["n_lee_breach"] for f in fits)),
             "fit_error_pooled": _pooled(extras_list, sym, "fit_errors").get("svi"),
             "holdout_pooled": _pooled(extras_list, sym, "holdout_errors"),
+            "holdout_pooled_liquid": _pooled(extras_list, sym, "holdout_errors", liquid_only=True),
+            "expiries_thin": int(sum(f["n_thin"] for f in fits)),
             "butterfly_violations": int(sum(x["butterfly_violations"] for x in s)),
             "calendar_violations": int(sum(x["calendar_violations"] for x in s)),
             "sessions_with_butterfly": int(sum(x["butterfly_violations"] > 0 for x in s)),
@@ -182,8 +185,9 @@ def results_block(metrics: dict) -> str:
     lines = []
     dates = sorted({s["date"] for s in metrics["snapshots"]})
     lines.append(f"Sessions: {len(dates)} trading days, {dates[0]} to {dates[-1]}, both symbols. "
-                 f"Model: {MODEL_DESCRIPTION}; chosen by a rule fixed in advance, see "
-                 "`results/MODEL_COMPARISON.md`.")
+                 f"Model: {MODEL_DESCRIPTION}; chosen on the first half of the sessions by a rule "
+                 "written after seeing results on an earlier 2025 sample (not pre-registered), "
+                 "see `results/MODEL_COMPARISON.md`.")
     lines.append("")
     lines.append("| | NIFTY | BANKNIFTY |")
     lines.append("|---|---|---|")
@@ -210,9 +214,16 @@ def results_block(metrics: dict) -> str:
                 f"{_num(x['holdout_pooled'][m]['median_pts'])} pts, "
                 f"{_num(x['holdout_pooled'][m]['median_volpts'], 3)} vol pts "
                 f"(n={x['holdout_pooled'][m]['n']})") if m in x["holdout_pooled"] else "-")
+    row(f"held-out, liquid expiries only (median OTM volume >= {config.THIN_MEDIAN_VOLUME} lots): "
+        "SVI / PCHIP vol pts",
+        lambda x: f"{_num(x['holdout_pooled_liquid']['svi']['median_volpts'], 3)} / "
+                  f"{_num(x['holdout_pooled_liquid']['pchip']['median_volpts'], 3)} "
+                  f"(n={x['holdout_pooled_liquid']['svi']['n']})")
+    row("fitted expiries flagged thin (kept in all other rows)",
+        lambda x: f"{x['expiries_thin']} of {x['expiries_fitted']}")
     row("butterfly violations (grid points, all sessions)",
         lambda x: f"{x['butterfly_violations']} ({x['sessions_with_butterfly']} sessions)")
-    row("calendar violations (grid points, all sessions)",
+    row("calendar violations, every pair of expiries (grid points)",
         lambda x: f"{x['calendar_violations']} ({x['sessions_with_calendar']} sessions)")
     row("fits ending on a parameter bound", lambda x: str(x["fits_on_bound"]))
     row("parity forward vs futures close, abs gap median / p90 / max",

@@ -55,6 +55,11 @@ MIN_STRIKES_FOR_SVI = 10
 # in `indexvol compare` on the selection half of the sessions.
 SURFACE_MODEL = "svi_vega"
 
+# An expiry is flagged thin when the median traded volume (lots) of its fitted OTM strikes is
+# below this. A flag only: thin expiries are still fitted and counted; the report also shows
+# errors on the other expiries. Chosen as a round number, not tuned on results.
+THIN_MEDIAN_VOLUME = 10
+
 # Days per year for converting calendar days to year fractions (ACT/365).
 DAYS_PER_YEAR = 365.0
 

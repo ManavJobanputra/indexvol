@@ -33,6 +33,11 @@ class ExpiryFit:
     vegas: np.ndarray
     pchip: PchipInterpolator | None
     status: str = "ok"
+    median_volume: float = float("nan")
+
+    @property
+    def thin(self) -> bool:
+        return bool(self.median_volume < config.THIN_MEDIAN_VOLUME)
 
 
 def one_point_per_strike(g: pd.DataFrame) -> pd.DataFrame:
@@ -54,7 +59,7 @@ def fit_expiries(rows: pd.DataFrame, constrained: bool = True, calendar: bool = 
     groups.sort(key=lambda x: x[0])
 
     fits: list[ExpiryFit] = []
-    prev: ExpiryFit | None = None
+    earlier: list[ExpiryFit] = []
     for T, expiry, g in groups:
         F = float(g["forward"].iloc[0])
         k = np.log(g["strike"].to_numpy() / F)
@@ -63,8 +68,10 @@ def fit_expiries(rows: pd.DataFrame, constrained: bool = True, calendar: bool = 
         params, status = None, "too_few_points"
         if len(g) >= min_strikes:
             floor = None
-            if constrained and calendar and prev is not None:
-                floor = (prev.params, float(prev.ks.min()), float(prev.ks.max()))
+            if constrained and calendar and earlier:
+                # every earlier fitted expiry, not only the previous one: two expiries can cross
+                # at a k that the expiries in between do not observe
+                floor = [(e.params, float(e.ks.min()), float(e.ks.max())) for e in earlier]
             params = fit_svi(k, iv, T, vega=vega, constrained=constrained,
                              calendar_floor=floor, **fit_kwargs)
             status = params.status
@@ -73,10 +80,11 @@ def fit_expiries(rows: pd.DataFrame, constrained: bool = True, calendar: bool = 
         pchip = PchipInterpolator(k, iv * iv * T, extrapolate=False) if len(g) >= 3 else None
         fit = ExpiryFit(expiry=expiry, T=T, forward=F, params=params, ks=k, ivs=iv,
                         vegas=vega if vega is not None else np.ones_like(iv), pchip=pchip,
-                        status=status)
+                        status=status,
+                        median_volume=float(g["volume"].median()) if "volume" in g else np.nan)
         fits.append(fit)
         if params is not None:
-            prev = fit
+            earlier.append(fit)
     return fits
 
 

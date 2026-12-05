@@ -57,7 +57,7 @@ def _price(rows: pd.DataFrame, iv, rate: float) -> np.ndarray:
     return np.where((rows["opt_type"] == "C").to_numpy(), call, put)
 
 
-def _errors(rows: pd.DataFrame, iv_model, rate: float) -> dict:
+def _errors(rows: pd.DataFrame, iv_model, rate: float, thin: bool = False) -> dict:
     """Per-row errors of a model IV against the observed close and the observed IV."""
     p = _price(rows, iv_model, rate)
     close = rows["close"].to_numpy(dtype=float)
@@ -69,6 +69,7 @@ def _errors(rows: pd.DataFrame, iv_model, rate: float) -> dict:
         "k": np.log(rows["strike"].to_numpy() / rows["forward"].to_numpy()),
         "close": close,
         "T": rows["T"].to_numpy(dtype=float),
+        "thin": np.full(len(rows), bool(thin)),
     }
 
 
@@ -96,14 +97,14 @@ def fit_errors(fits, otm: pd.DataFrame, rate: float) -> dict:
             continue
         g = otm[otm["expiry"] == fit.expiry]
         k = np.log(g["strike"].to_numpy() / g["forward"].to_numpy())
-        parts.append(_errors(g, slice_iv(fit, k, "svi"), rate))
+        parts.append(_errors(g, slice_iv(fit, k, "svi"), rate, thin=fit.thin))
     return _concat(parts)
 
 
 def _concat(parts):
-    keys = ("pts", "rel", "volpts", "k", "close", "T")
+    keys = ("pts", "rel", "volpts", "k", "close", "T", "thin")
     if not parts:
-        return {k: np.array([]) for k in keys}
+        return {k: np.array([], dtype=bool if k == "thin" else float) for k in keys}
     return {k: np.concatenate([p[k] for p in parts]) for k in keys}
 
 
@@ -132,6 +133,8 @@ def holdout_errors(otm: pd.DataFrame, rate: float, model: str | None = None,
     if train.empty:
         return {m: _concat([]) for m in models}
     fits = {f.expiry: f for f in fit_model(train, model, **fit_kwargs)}
+    # thinness judged on all of the expiry's OTM strikes, not just the training ones
+    med_vol = otm.groupby("expiry")["volume"].median() if "volume" in otm else None
     per_model = {m: [] for m in models}
     for expiry, g in test.groupby("expiry", sort=True):
         fit = fits.get(expiry)
@@ -142,8 +145,9 @@ def holdout_errors(otm: pd.DataFrame, rate: float, model: str | None = None,
         common = np.all([np.isfinite(v) & (v > 0) for v in ivs.values()], axis=0)
         if not common.any():
             continue
+        thin = med_vol is not None and float(med_vol[expiry]) < config.THIN_MEDIAN_VOLUME
         for m in models:
-            per_model[m].append(_errors(g[common], ivs[m][common], rate))
+            per_model[m].append(_errors(g[common], ivs[m][common], rate, thin=thin))
     return {m: _concat(parts) for m, parts in per_model.items()}
 
 
@@ -204,6 +208,7 @@ def _fit_summary(fits) -> dict:
         "not_fitted": dict(sorted(statuses.items())),
         "n_on_bound": int(sum(1 for f in fitted if f.params.on_bound)),
         "on_bound_counts": dict(sorted(bound_counts.items())),
+        "n_thin": int(sum(1 for f in fitted if f.thin)),
         "max_wing_slope": max((f.params.wing_slope for f in fitted), default=None),
         "n_lee_breach": int(sum(1 for f in fitted if f.params.wing_slope > 2.0 + 1e-9)),
     }
@@ -272,6 +277,8 @@ def snapshot_result(df: pd.DataFrame, symbol: str, date: str, raw_dir: Path,
         "fits": _fit_summary(fits),
         "fit_error": _error_summary(fe),
         "holdout": {m: _error_summary(e) for m, e in ho.items()},
+        "holdout_liquid": {m: _error_summary({k: v[~e["thin"]] for k, v in e.items()})
+                           for m, e in ho.items()},
         "butterfly_violations": int(butterfly_violations(fits)),
         "calendar_violations": int(calendar_violations(fits)),
         "atm_iv_30d": atm_iv_30d,

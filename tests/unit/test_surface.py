@@ -133,3 +133,21 @@ def test_surface_vectorised_matches_pointwise():
     for idx in np.ndindex(K.shape):
         one = float(np.asarray(surf.total_variance(K[idx], T[idx])).ravel()[0])
         assert (np.isnan(one) and np.isnan(grid[idx])) or one == pytest.approx(grid[idx])
+
+
+def test_calendar_check_covers_non_adjacent_expiries():
+    """SYNTHETIC: the middle expiry is observed on a narrow k range; the outer two cross outside
+    it, so an adjacent-pairs-only check would miss the violation."""
+    k_wide = np.linspace(-0.2, 0.2, 41)
+    k_narrow = np.linspace(-0.05, 0.05, 11)
+    p1 = SVIParams(a=0.010, b=0.2, rho=0.0, m=0.0, s=0.05, converged=True, n_points=10)
+    p2 = SVIParams(a=0.012, b=0.2, rho=0.0, m=0.0, s=0.05, converged=True, n_points=10)
+    p3 = SVIParams(a=0.023, b=0.1, rho=0.0, m=0.0, s=0.05, converged=True, n_points=10)
+    f1 = ExpiryFit("a", 0.1, 100.0, p1, k_wide, np.full(41, 0.2), np.ones(41), None)
+    f2 = ExpiryFit("b", 0.2, 100.0, p2, k_narrow, np.full(11, 0.2), np.ones(11), None)
+    f3 = ExpiryFit("c", 0.3, 100.0, p3, k_wide, np.full(41, 0.2), np.ones(41), None)
+    k = np.linspace(-0.05, 0.05, 50)
+    assert np.all(p2.total_variance(k) >= p1.total_variance(k))  # adjacent pairs are fine
+    assert np.all(p3.total_variance(k) >= p2.total_variance(k))
+    assert np.any(p3.total_variance(k_wide) < p1.total_variance(k_wide))  # outer pair crosses
+    assert calendar_violations([f1, f2, f3]) > 0

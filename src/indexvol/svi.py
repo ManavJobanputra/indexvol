@@ -33,10 +33,11 @@ from . import config
 
 PENALTY = 1e3  # weight of the arbitrage hinge penalties relative to the relative-w residuals
 N_PENALTY_GRID = 101
+CAL_GRID = 101  # = arbitrage.calendar_violations n_grid
 # Penalties push slightly inside the feasible set so that a hinge residual of ~0 does not leave
 # g(k) or the calendar gap a hair below zero between grid points.
 G_MARGIN = 1e-3  # on Gatheral's g (dimensionless, ~1 at the money)
-CAL_MARGIN = 1e-4  # on w - w_prev, relative to the median total variance
+CAL_MARGIN = 1e-3  # on w - w_prev, relative to the median total variance
 # All data residuals are dimensionless relative errors (relative total variance, or implied vol
 # relative to the expiry's median implied vol), so one penalty weight means the same in every mode.
 WEIGHTINGS = ("vega", "none", "iv")
@@ -239,8 +240,9 @@ def fit_svi(k, iv, T, vega=None, n_starts: int = 6, seed: int = 12345, constrain
             weighting: str = "vega") -> SVIParams:
     """Fit SVI to one expiry. ``iv`` in decimals, ``T`` in years, ``vega`` optional weights.
 
-    ``calendar_floor = (params_prev, k_lo, k_hi)`` adds the calendar penalty against a shorter
-    expiry on ``[k_lo, k_hi]`` (constrained mode only).
+    ``calendar_floor``: one ``(params, k_lo, k_hi)`` or a list of them, one per shorter expiry;
+    adds the calendar penalty ``w >= w_prev`` on each earlier expiry's observed range
+    (constrained mode only).
 
     ``weighting`` (constrained mode): ``"vega"`` vega-weighted relative total-variance residuals
     (the original choice), ``"none"`` unweighted relative total variance, ``"iv"`` implied-vol
@@ -262,11 +264,18 @@ def fit_svi(k, iv, T, vega=None, n_starts: int = 6, seed: int = 12345, constrain
     grid = np.linspace(k.min(), k.max(), N_PENALTY_GRID)
     floor = None
     if calendar_floor is not None:
-        prev, k_lo, k_hi = calendar_floor
-        k_lo, k_hi = max(k_lo, k.min()), min(k_hi, k.max())
-        if k_hi > k_lo:
-            kc = np.linspace(k_lo, k_hi, N_PENALTY_GRID)
-            floor = (kc, prev.total_variance(kc))
+        floors = [calendar_floor] if isinstance(calendar_floor, tuple) else list(calendar_floor)
+        # one grid per earlier expiry over the k range both observe: the same grid as the
+        # calendar check in arbitrage.py, so the fit penalises exactly the points that are counted
+        grids, w_prev = [], []
+        for prev, k_lo, k_hi in floors:
+            lo_, hi_ = max(k_lo, k.min()), min(k_hi, k.max())
+            if hi_ > lo_:
+                kc = np.linspace(lo_, hi_, CAL_GRID)
+                grids.append(kc)
+                w_prev.append(prev.total_variance(kc))
+        if grids:
+            floor = (np.concatenate(grids), np.concatenate(w_prev))
     prob = _Problem(k, w_target, weights, grid, floor, float(T), weighting)
 
     best, best_cost = None, np.inf

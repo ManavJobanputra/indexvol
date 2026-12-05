@@ -90,3 +90,15 @@ def test_unknown_weighting_rejected():
     k = np.linspace(-0.1, 0.1, 20)
     with pytest.raises(ValueError):
         fit_svi(k, np.full(20, 0.15), 0.1, weighting="price")
+
+
+def test_calendar_floor_against_several_earlier_expiries():
+    k = np.linspace(-0.2, 0.2, 31)
+    first = _p(0.004, 0.20, 0.0, 0.0, 0.05)    # steep wings, observed on the full range
+    second = _p(0.006, 0.02, 0.0, 0.0, 0.05)   # observed only near the money
+    truth = _p(0.007, 0.03, 0.0, 0.0, 0.05)    # below `first` in the wings
+    assert np.any(truth.total_variance(k) < first.total_variance(k))
+    floors = [(first, -0.2, 0.2), (second, -0.05, 0.05)]
+    fit = fit_svi(k, _iv(truth, k, 0.3), 0.3, calendar_floor=floors)
+    grid = np.linspace(-0.2, 0.2, 201)
+    assert np.all(fit.total_variance(grid) >= first.total_variance(grid) - 1e-7)

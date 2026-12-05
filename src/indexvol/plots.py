@@ -63,7 +63,11 @@ def plot_smiles(extras_list, symbol: str, path: Path, max_expiries: int = 6) -> 
         days = int(round(fit.T * config.DAYS_PER_YEAR))
         ax.scatter(fit.ks, fit.ivs * 100, s=9, color=color, alpha=0.8, linewidths=0)
         kg = np.linspace(fit.ks.min(), fit.ks.max(), 200)
-        ax.plot(kg, slice_iv(fit, kg, "svi") * 100, color=color, label=f"{fit.expiry} ({days} d)")
+        label = f"{fit.expiry} ({days} d)"
+        if fit.thin:
+            label += f", thin: median {fit.median_volume:.0f} lots"
+        ax.plot(kg, slice_iv(fit, kg, "svi") * 100, color=color, label=label,
+                ls="--" if fit.thin else "-")
     ax.set_xlabel("log-moneyness k = ln(K/F)")
     ax.set_ylabel("implied vol (%)")
     ax.set_title(f"{symbol} {e['snapshot'].date}: OTM close-price IVs (dots) and constrained SVI "
@@ -73,36 +77,40 @@ def plot_smiles(extras_list, symbol: str, path: Path, max_expiries: int = 6) -> 
     return True
 
 
-def plot_surface(extras_list, symbol: str, path: Path) -> bool:
-    """Implied vol over (k, T) for the latest session; blank where the surface is undefined."""
+def plot_surface(extras_list, symbol: str, path: Path,
+                 days=(7, 14, 30, 60, 90, 180)) -> bool:
+    """The fitted surface on the latest session, read two ways: smiles at fixed maturities
+    (left) and ATM vol against maturity (right). Lines stop where the surface is undefined."""
     rows = _by_symbol(extras_list, symbol)
     if not rows:
         return False
     e = rows[-1]
     surf = e["surface"]
-    ts = np.array([f.T for f in surf.fits])
-    # show the liquid centre: at most k in [-0.15, 0.10], never beyond the observed strikes
-    k_lo = max(min(f.ks.min() for f in surf.fits), -0.15)
-    k_hi = min(max(f.ks.max() for f in surf.fits), 0.10)
-    t_max = min(ts.max(), 0.5)
-    ks = np.linspace(k_lo, k_hi, 160)
-    Ts = np.linspace(ts.min(), t_max, 120)
-    K, T = np.meshgrid(ks, Ts)
-    iv = np.ma.masked_invalid(surf.iv(K, T) * 100)
-    fig, ax = plt.subplots(figsize=(8, 4.8))
-    # colour range = 2nd-98th percentile so a few-day expiry's steep wings don't wash out the rest
-    lo, hi = np.percentile(iv.compressed(), [2, 98]) if iv.count() else (None, None)
-    im = ax.pcolormesh(K, T * config.DAYS_PER_YEAR, iv, shading="auto", cmap="Blues",
-                       vmin=lo, vmax=hi)
-    fig.colorbar(im, ax=ax, extend="both",
-                 label="implied vol (%), colour clipped at 2nd/98th percentile")
-    for t in ts[ts <= t_max]:
-        ax.axhline(t * config.DAYS_PER_YEAR, color=INK, lw=0.4, alpha=0.5)
+    ts = np.array([f.T for f in surf.fits]) * config.DAYS_PER_YEAR
+    fig, (ax, ax2) = plt.subplots(1, 2, figsize=(10, 4.6), gridspec_kw={"width_ratios": [3, 2]})
+    shown = [d for d in days if ts.min() <= d <= ts.max()]
+    for d, color in zip(shown, _ramp(len(shown)), strict=True):
+        T = d / config.DAYS_PER_YEAR
+        lo, hi = surf.k_domain(np.array([T]))
+        if not np.isfinite(lo[0]):
+            continue
+        k = np.linspace(lo[0], hi[0], 200)
+        ax.plot(k, surf.iv(k, T) * 100, color=color, label=f"{d} days")
     ax.set_xlabel("log-moneyness k = ln(K/F)")
-    ax.set_ylabel("days to expiry")
-    ax.grid(False)
-    ax.set_title(f"{symbol} implied vol surface, {e['snapshot'].date}\n"
-                 "lines: fitted expiries; blank: outside the data (no extrapolation)")
+    ax.set_ylabel("implied vol (%)")
+    ax.set_title("smiles at fixed maturities")
+    ax.legend(fontsize=8, title="maturity", title_fontsize=8)
+    tt = np.geomspace(ts.min(), ts.max(), 300)
+    ax2.plot(tt, surf.iv(np.zeros_like(tt), tt / config.DAYS_PER_YEAR) * 100, color=SERIES[0])
+    ax2.scatter(ts, surf.iv(np.zeros_like(ts), ts / config.DAYS_PER_YEAR) * 100, s=14,
+                color=SERIES[0], zorder=3, label="fitted expiries")
+    ax2.set_xscale("log")
+    ax2.set_xlabel("days to expiry (log scale)")
+    ax2.set_ylabel("ATM implied vol, k = 0 (%)")
+    ax2.set_title("ATM term structure")
+    ax2.legend(fontsize=8)
+    fig.suptitle(f"{symbol} implied vol surface, {e['snapshot'].date} (total variance linear in "
+                 "maturity between expiries; no extrapolation)", fontsize=10)
     _save(fig, path)
     return True
 

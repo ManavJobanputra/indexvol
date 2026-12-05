@@ -1,4 +1,8 @@
-"""Model comparison with a fixed, pre-registered evaluation rule.
+"""Model comparison with a stated evaluation rule.
+
+The rule was written after results of an earlier version on a 2025 sample had been seen (the model
+in use then is one of the candidates), so it is not pre-registered. It does fix the split: models
+are chosen on the first half of the 2026 sessions and only reported on the second half.
 
 Sessions in the report window are split by date: the first half is the SELECTION set, the second
 half the REPORTING set. On every snapshot, every fourth strike of each expiry is held out; each
@@ -112,7 +116,7 @@ def run_compare(raw_dir: Path, dates: list[str], models=tuple(MODELS), processes
 
 
 def choose(table: dict) -> dict:
-    """Apply the pre-registered rule to the SELECTION table (pooled over both symbols)."""
+    """Apply the rule to the SELECTION table (pooled over both symbols)."""
     rows = table["ALL"]
     eligible = [m for m in MODELS if m in rows and rows[m]["butterfly"] == 0
                 and rows[m]["calendar"] == 0 and rows[m]["median_volpts"] is not None]
