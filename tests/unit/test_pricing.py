@@ -90,3 +90,44 @@ def test_parity_forward_basic():
 
 def test_parity_forward_all_nan():
     assert math.isnan(parity_forward([1, 2], [np.nan, np.nan], [np.nan, np.nan], 0.1, 0.05))
+
+
+def test_iv_matches_brent_on_random_grid():
+    """Cross-check the Newton/bisection solver against scipy's Brent root finder."""
+    from scipy.optimize import brentq
+
+    rng = np.random.default_rng(7)
+    n = 400
+    F = rng.uniform(1000, 60000, n)
+    K = F * np.exp(rng.uniform(-0.3, 0.3, n))
+    T = rng.uniform(1 / 365, 2.0, n)
+    sig = rng.uniform(0.05, 0.8, n)
+    ot = np.where(K >= F, "C", "P")
+    price = np.array([black76_price(F[i], K[i], T[i], 0.06, sig[i], ot[i]) for i in range(n)])
+    keep = price > 1e-3
+    checked = 0
+    for o in ("C", "P"):
+        m = keep & (ot == o)
+        vol, reason = implied_vol_vec(price[m], F[m], K[m], T[m], 0.06, o)
+        for j, i in enumerate(np.where(m)[0]):
+            ref = brentq(
+                lambda s, i=i, o=o: black76_price(F[i], K[i], T[i], 0.06, s, o) - price[i],
+                1e-6, 5.0, xtol=1e-14, rtol=1e-14,
+            )
+            assert reason[j] == "ok"
+            assert vol[j] == pytest.approx(ref, abs=1e-7)
+            checked += 1
+    assert checked > 300
+
+
+def test_iv_vec_handles_mixed_inputs_in_one_call():
+    F = np.full(5, 24500.0)
+    K = np.array([24000.0, 24500.0, 25000.0, 24500.0, 24500.0])
+    T = np.array([0.1, 0.1, 0.1, 0.0, 0.1])
+    true = np.array([0.12, 0.15, 0.18, 0.15, 0.15])
+    p = black76_price(F, K, np.maximum(T, 1e-9), 0.055, true, "C")
+    p[4] = 30000.0  # above the forward bound
+    vol, reason = implied_vol_vec(p, F, K, T, 0.055, "C")
+    assert list(reason) == ["ok", "ok", "ok", "expired", "above_bound"]
+    assert np.allclose(vol[:3], true[:3], atol=1e-8)
+    assert np.isnan(vol[3:]).all()

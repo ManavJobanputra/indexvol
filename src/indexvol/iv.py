@@ -1,8 +1,12 @@
 """Implied volatility inversion.
 
-Vectorised safeguarded Newton inside a bisection bracket, inverting on the out-of-the-money
-side / time value to limit cancellation. A scalar wrapper returns ``nan`` on failure; the
-vectorised API also returns a reason code per contract.
+Safeguarded Newton inside a shrinking bisection bracket, run on whole arrays at once (one
+NumPy pass per iteration, no Python loop over contracts). Each contract is inverted through its
+out-of-the-money counterpart: by put-call parity an in-the-money call's time value equals the
+price of the out-of-the-money put at the same strike, so we invert ``price - intrinsic`` with the
+OTM option type. That avoids subtracting two large numbers to recover a small time value.
+
+A scalar wrapper returns ``nan`` on failure; the vectorised API also returns a reason code.
 """
 
 from __future__ import annotations
@@ -18,134 +22,105 @@ REASON_ABOVE_BOUND = "above_bound"
 REASON_EXPIRED = "expired"
 REASON_NO_CONVERGENCE = "no_convergence"
 
-
-def _undiscounted_bounds(F, K, T, option_type):
-    if option_type == "C":
-        lo = max(F - K, 0.0)
-        hi = F
-    else:
-        lo = max(K - F, 0.0)
-        hi = K
-    return lo, hi
+SIGMA_LO, SIGMA_HI = 1e-6, 5.0
+MAX_ITER = 100
+_INV_SQRT_2PI = 1.0 / math.sqrt(2.0 * math.pi)
 
 
-def _black76_undisc_vec(F, K, T, sigma, option_type):
-    sigma = np.asarray(sigma, dtype=float)
+def _otm_undisc(F, K, T, sigma, is_call):
+    """Undiscounted Black-76 price of a call (is_call) or put, elementwise."""
     with np.errstate(divide="ignore", invalid="ignore"):
-        vol_sqrt_t = sigma * np.sqrt(T)
-        d1 = (np.log(F / K) + 0.5 * sigma * sigma * T) / vol_sqrt_t
-        d2 = d1 - vol_sqrt_t
-    if option_type == "C":
-        return F * ndtr(d1) - K * ndtr(d2)
-    return K * ndtr(-d2) - F * ndtr(-d1)
-
-
-def _vega_undisc_vec(F, K, T, sigma):
-    sigma = np.asarray(sigma, dtype=float)
-    with np.errstate(divide="ignore", invalid="ignore"):
-        vol_sqrt_t = sigma * np.sqrt(T)
-        d1 = (np.log(F / K) + 0.5 * sigma * sigma * T) / vol_sqrt_t
-        pdf = np.exp(-0.5 * d1 * d1) / math.sqrt(2.0 * math.pi)
-    return F * pdf * np.sqrt(T)
+        vst = sigma * np.sqrt(T)
+        d1 = (np.log(F / K) + 0.5 * sigma * sigma * T) / vst
+        d2 = d1 - vst
+    call = F * ndtr(d1) - K * ndtr(d2)
+    put = K * ndtr(-d2) - F * ndtr(-d1)
+    vega = F * np.exp(-0.5 * d1 * d1) * _INV_SQRT_2PI * np.sqrt(T)
+    return np.where(is_call, call, put), vega
 
 
 def implied_vol_vec(price, F, K, T, r, option_type):
-    """Vectorised implied vol.
+    """Vectorised implied vol for options of one type (``"C"`` or ``"P"``).
 
-    Returns ``(vol, reason)`` where ``vol`` is a float array (nan where not ok) and
-    ``reason`` is an object array of reason codes.
+    Returns ``(vol, reason)``: ``vol`` is a float array (nan where not ok) and ``reason`` an object
+    array of reason codes.
     """
-    price = np.atleast_1d(np.asarray(price, dtype=float))
-    F = np.atleast_1d(np.asarray(F, dtype=float))
-    K = np.atleast_1d(np.asarray(K, dtype=float))
-    T = np.atleast_1d(np.asarray(T, dtype=float))
-    r = np.atleast_1d(np.asarray(r, dtype=float))
-    n = max(price.size, F.size, K.size, T.size, r.size)
-    price, F, K, T, r = np.broadcast_arrays(price, F, K, T, r)
-    price = price.ravel().astype(float)
-    F = F.ravel().astype(float)
-    K = K.ravel().astype(float)
-    T = T.ravel().astype(float)
-    r = r.ravel().astype(float)
+    if option_type not in ("C", "P"):
+        raise ValueError(f"option_type must be 'C' or 'P', got {option_type!r}")
+    arrs = np.broadcast_arrays(*(np.atleast_1d(np.asarray(x, dtype=float))
+                                 for x in (price, F, K, T, r)))
+    price, F, K, T, r = (a.ravel().astype(float) for a in arrs)
     n = price.size
-
     vol = np.full(n, np.nan)
     reason = np.full(n, REASON_OK, dtype=object)
 
-    disc = np.exp(-r * T)
-    with np.errstate(invalid="ignore", divide="ignore"):
-        undisc_price = price / disc
-
-    expired = (
-        ~np.isfinite(T) | (T <= 0) | ~np.isfinite(price)
-        | ~np.isfinite(F) | (F <= 0) | (K <= 0)
-    )
+    expired = (~np.isfinite(T) | (T <= 0) | ~np.isfinite(price) | ~np.isfinite(F)
+               | (F <= 0) | ~np.isfinite(K) | (K <= 0) | ~np.isfinite(r))
     reason[expired] = REASON_EXPIRED
-    vol[expired] = np.nan
+    live = ~expired
 
-    for i in range(n):
-        if not reason[i] == REASON_OK:
-            continue
-        lo, hi = _undiscounted_bounds(F[i], K[i], T[i], option_type)
-        p = undisc_price[i]
-        tol = 1e-10 * max(1.0, hi)
-        if not np.isfinite(p) or p <= lo + tol:
-            reason[i] = REASON_BELOW_INTRINSIC
-            continue
-        if p >= hi - tol:
-            reason[i] = REASON_ABOVE_BOUND
-            continue
-        lo_b = max(lo + tol, 0.0)
-        hi_b = hi - tol
-        if p <= lo_b:
-            reason[i] = REASON_BELOW_INTRINSIC
-            continue
-        if p >= hi_b:
-            reason[i] = REASON_ABOVE_BOUND
-            continue
+    with np.errstate(invalid="ignore", over="ignore"):
+        p_u = price * np.exp(r * T)  # undiscounted price
+    is_call_in = option_type == "C"
+    intrinsic = np.maximum(F - K, 0.0) if is_call_in else np.maximum(K - F, 0.0)
+    upper = F if is_call_in else K
+    tol = 1e-10 * np.maximum(1.0, upper)
+    below = live & ((p_u <= intrinsic + tol) | ~np.isfinite(p_u))
+    above = live & ~below & (p_u >= upper - tol)
+    reason[below] = REASON_BELOW_INTRINSIC
+    reason[above] = REASON_ABOVE_BOUND
+    idx = np.where(live & ~below & ~above)[0]
+    if idx.size == 0:
+        return vol, reason
 
-        sigma_lo, sigma_hi = 1e-6, 5.0
-        f_lo = _black76_undisc_vec(F[i], K[i], T[i], sigma_lo, option_type) - p
-        f_hi = _black76_undisc_vec(F[i], K[i], T[i], sigma_hi, option_type) - p
-        if f_lo > 0 or f_hi < 0:
-            reason[i] = REASON_NO_CONVERGENCE
-            continue
+    f_, k_, t_ = F[idx], K[idx], T[idx]
+    target = p_u[idx] - intrinsic[idx]  # time value = price of the OTM option at this strike
+    otm_call = k_ >= f_  # OTM side: call above the forward, put below
+    lo = np.full(idx.size, SIGMA_LO)
+    hi = np.full(idx.size, SIGMA_HI)
+    f_lo = _otm_undisc(f_, k_, t_, lo, otm_call)[0] - target
+    f_hi = _otm_undisc(f_, k_, t_, hi, otm_call)[0] - target
+    bracketed = (f_lo <= 0) & (f_hi >= 0)
 
-        sigma = 0.5 * (sigma_lo + sigma_hi)
-        converged = False
-        for _ in range(100):
-            f = _black76_undisc_vec(F[i], K[i], T[i], sigma, option_type) - p
-            if abs(f) < 1e-9 * max(1.0, p):
-                converged = True
-                break
-            if f > 0:
-                sigma_hi = sigma
-            else:
-                sigma_lo = sigma
-            v = _vega_undisc_vec(F[i], K[i], T[i], sigma)
-            if v > 1e-14:
-                step = sigma - f / v
-            else:
-                step = -1.0
-            if step <= sigma_lo or step >= sigma_hi or not np.isfinite(step):
-                step = 0.5 * (sigma_lo + sigma_hi)
-            if abs(step - sigma) < 1e-12:
-                sigma = step
-                converged = True
-                break
-            sigma = step
+    # Start from the Brenner-Subrahmanyam ATM approximation, clipped into the bracket.
+    sigma = np.clip(np.sqrt(2.0 * np.pi / t_) * target / f_, 0.05, 1.0)
+    done = ~bracketed
+    ok = np.zeros(idx.size, dtype=bool)
+    ftol = 1e-12 * np.maximum(1.0, target) + 8.0 * np.finfo(float).eps * (f_ + k_)
+    for _ in range(MAX_ITER):
+        act = ~done
+        if not act.any():
+            break
+        s = sigma[act]
+        val, vega = _otm_undisc(f_[act], k_[act], t_[act], s, otm_call[act])
+        diff = val - target[act]
+        conv = np.abs(diff) <= ftol[act]
+        lo_a, hi_a = lo[act], hi[act]
+        lo_a = np.where(diff < 0, s, lo_a)
+        hi_a = np.where(diff > 0, s, hi_a)
+        with np.errstate(divide="ignore", invalid="ignore", over="ignore"):
+            newton = s - diff / vega
+        use_bisect = ~np.isfinite(newton) | (newton <= lo_a) | (newton >= hi_a) | (vega < 1e-300)
+        step = np.where(use_bisect, 0.5 * (lo_a + hi_a), newton)
+        small = np.abs(step - s) < 1e-13 * np.maximum(1.0, s)
+        sigma[act] = np.where(conv, s, step)
+        lo[act], hi[act] = lo_a, hi_a
+        newly = conv | small
+        ok_idx = np.where(act)[0][newly]
+        ok[ok_idx] = True
+        done[ok_idx] = True
 
-        if converged:
-            vol[i] = sigma
-        else:
-            # final bracket midpoint as best estimate; verify residual
-            sigma = 0.5 * (sigma_lo + sigma_hi)
-            f = _black76_undisc_vec(F[i], K[i], T[i], sigma, option_type) - p
-            if abs(f) < 1e-6 * max(1.0, p):
-                vol[i] = sigma
-            else:
-                reason[i] = REASON_NO_CONVERGENCE
+    # Unconverged but bracketed: accept the bracket midpoint only if its residual is tiny.
+    left = ~ok & bracketed
+    if left.any():
+        mid = 0.5 * (lo[left] + hi[left])
+        res = _otm_undisc(f_[left], k_[left], t_[left], mid, otm_call[left])[0] - target[left]
+        good = np.abs(res) < 1e-6 * np.maximum(1.0, target[left])
+        sigma[np.where(left)[0][good]] = mid[good]
+        ok[np.where(left)[0][good]] = True
 
+    vol[idx[ok]] = sigma[ok]
+    reason[idx[~ok]] = REASON_NO_CONVERGENCE
     return vol, reason
 
 
