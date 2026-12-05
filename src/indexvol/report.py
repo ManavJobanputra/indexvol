@@ -17,8 +17,8 @@ from . import config
 from .metrics import clean_floats, contract_greeks_table, run_all
 
 MODEL_DESCRIPTION = (
-    "constrained raw SVI per expiry (Lee bound, butterfly and calendar penalties), "
-    "total variance linear in T, no extrapolation"
+    "constrained raw SVI per expiry, vega-weighted (Lee bound, butterfly and calendar "
+    "penalties), total variance linear in T, no extrapolation"
 )
 
 
@@ -52,6 +52,24 @@ def _pooled(extras_list, symbol: str, key: str) -> dict:
     return res
 
 
+def _gap_stats(snaps) -> dict:
+    """|futures close / parity forward - 1| in bp over every expiry with both, all sessions."""
+    g = np.array([abs(r["futures_gap_bp"]) for x in snaps for r in x["forwards"]
+                  if r["futures_gap_bp"] is not None])
+    if not g.size:
+        return {"n": 0}
+    return {"n": int(g.size), "median": float(np.median(g)),
+            "p90": float(np.percentile(g, 90)), "max": float(g.max())}
+
+
+def _method_counts(snaps) -> dict:
+    out: dict[str, int] = {}
+    for x in snaps:
+        for r in x["forwards"]:
+            out[r["method"]] = out.get(r["method"], 0) + 1
+    return dict(sorted(out.items()))
+
+
 def summarise(metrics: dict, extras_list) -> dict:
     per_symbol = {}
     for sym in config.SYMBOLS:
@@ -83,7 +101,8 @@ def summarise(metrics: dict, extras_list) -> dict:
             "calendar_violations": int(sum(x["calendar_violations"] for x in s)),
             "sessions_with_butterfly": int(sum(x["butterfly_violations"] > 0 for x in s)),
             "sessions_with_calendar": int(sum(x["calendar_violations"] > 0 for x in s)),
-            "futures_gap_bp_median": _med([x["futures_gap_bp_median"] for x in s]),
+            "futures_gap_abs_bp": _gap_stats(s),
+            "forward_methods": _method_counts(s),
             "atm_iv_30d_missing": [x["date"] for x in s if x["atm_iv_30d"] is None],
             "price_fields": {k: int(sum(x["price_fields"][k] for x in s))
                              for k in s[0]["price_fields"]},
@@ -91,6 +110,63 @@ def summarise(metrics: dict, extras_list) -> dict:
                              for k in sorted({r for x in s for r in x["drop_reasons"]})},
         }
     return per_symbol
+
+
+def attach_realised_vol(metrics: dict) -> None:
+    """Trailing 20-session realised vol of the index close, per symbol, onto each snapshot."""
+    from .factors import realised_vol
+    for sym in config.SYMBOLS:
+        s = [x for x in metrics["snapshots"] if x["symbol"] == sym and x["index_close"]]
+        rv = realised_vol([x["date"] for x in s], [x["index_close"] for x in s])
+        for x in s:
+            x["realised_vol_20d"] = rv.get(x["date"])
+
+
+def vix_comparison(metrics: dict) -> dict:
+    """India VIX against our VIX-style replica and the 30-day ATM vol (NIFTY), in vol points.
+
+    Daily changes are taken only between consecutive sessions where both values exist."""
+    rows = sorted([x for x in metrics["snapshots"] if x["symbol"] == "NIFTY"],
+                  key=lambda x: x["date"])
+    vix = np.array([np.nan if x.get("india_vix") is None else x["india_vix"] for x in rows])
+    out = {"sessions_with_vix": int(np.isfinite(vix).sum())}
+    for key, get in (("replica", lambda x: (x.get("vix_replica") or {}).get("vix_replica")),
+                     ("atm_30d", lambda x: x.get("atm_iv_30d"))):
+        mine = np.array([np.nan if get(x) is None else get(x) * 100 for x in rows])
+        both = np.isfinite(vix) & np.isfinite(mine)
+        if not both.any():
+            out[key] = {"n": 0}
+            continue
+        diff = (vix - mine)[both]
+        dv, dm = np.diff(vix), np.diff(mine)
+        ok = np.isfinite(dv) & np.isfinite(dm)
+        out[key] = {
+            "n": int(both.sum()),
+            "median_vix_minus_this_volpts": float(np.median(diff)),
+            "median_abs_diff_volpts": float(np.median(np.abs(diff))),
+            "n_daily_changes": int(ok.sum()),
+            "corr_daily_changes": float(np.corrcoef(dv[ok], dm[ok])[0, 1]) if ok.sum() > 2
+            else None,
+        }
+    return out
+
+
+def out_of_sample(path: Path) -> dict | None:
+    """Reporting-half numbers from `indexvol compare` (run it before the report), if present and
+    for the same window and model."""
+    if not path.is_file():
+        return None
+    c = json.loads(path.read_text())
+    if (c["window"] != {"start": config.REPORT_START, "end": config.REPORT_END}
+            or c["decision"]["chosen"] != config.SURFACE_MODEL):
+        return None
+    rep = c["reporting"]["ALL"]
+    return {"from": c["reporting_dates"][0], "to": c["reporting_dates"][1],
+            "sessions": c["reporting_dates"][2], "n": rep["pchip"]["n"],
+            "svi_volpts": rep[config.SURFACE_MODEL]["median_volpts"],
+            "raw_svi_volpts": rep["raw_svi"]["median_volpts"],
+            "raw_svi_butterfly": rep["raw_svi"]["butterfly"],
+            "pchip_volpts": rep["pchip"]["median_volpts"]}
 
 
 def _pct(x, nd=2) -> str:
@@ -106,7 +182,8 @@ def results_block(metrics: dict) -> str:
     lines = []
     dates = sorted({s["date"] for s in metrics["snapshots"]})
     lines.append(f"Sessions: {len(dates)} trading days, {dates[0]} to {dates[-1]}, both symbols. "
-                 f"Model: {MODEL_DESCRIPTION}.")
+                 f"Model: {MODEL_DESCRIPTION}; chosen by a rule fixed in advance, see "
+                 "`results/MODEL_COMPARISON.md`.")
     lines.append("")
     lines.append("| | NIFTY | BANKNIFTY |")
     lines.append("|---|---|---|")
@@ -138,13 +215,37 @@ def results_block(metrics: dict) -> str:
     row("calendar violations (grid points, all sessions)",
         lambda x: f"{x['calendar_violations']} ({x['sessions_with_calendar']} sessions)")
     row("fits ending on a parameter bound", lambda x: str(x["fits_on_bound"]))
-    row("futures vs parity forward, median gap",
-        lambda x: f"{_num(x['futures_gap_bp_median'], 1)} bp")
+    row("parity forward vs futures close, abs gap median / p90 / max",
+        lambda x: f"{_num(x['futures_gap_abs_bp'].get('median'), 1)} / "
+                  f"{_num(x['futures_gap_abs_bp'].get('p90'), 1)} / "
+                  f"{_num(x['futures_gap_abs_bp'].get('max'), 1)} bp "
+                  f"(n={x['futures_gap_abs_bp']['n']})")
     lines.append("")
     lines.append("Errors are medians over all points pooled across sessions, measured against the "
                  "exchange close price (the data has no bid/ask, so there is no mid). Held-out: "
                  "every fourth strike of each expiry is removed, the smiles are refitted on the "
                  "rest, and both models are scored on the same held-out strikes.")
+    oos = metrics.get("out_of_sample")
+    if oos:
+        lines.append("")
+        lines.append(
+            f"Out of sample: on the last {oos['sessions']} sessions "
+            f"({oos['from']} to {oos['to']}), after the model was chosen on the first half, "
+            f"held-out error is "
+            f"{oos['svi_volpts']:.3f} vol pts for the chosen SVI, {oos['raw_svi_volpts']:.3f} for "
+            f"unconstrained SVI ({oos['raw_svi_butterfly']} butterfly violations) and "
+            f"{oos['pchip_volpts']:.3f} for PCHIP (both symbols, {oos['n']} held-out strikes).")
+    vc = metrics.get("vix_comparison") or {}
+    if (vc.get("replica") or {}).get("n"):
+        r, a = vc["replica"], vc["atm_30d"]
+        lines.append("")
+        lines.append(
+            f"India VIX against this repo (NIFTY, {r['n']} sessions): VIX minus the 30-day ATM "
+            f"implied vol is {a['median_vix_minus_this_volpts']:+.2f} vol pts (median); VIX minus "
+            f"a replica of NSE's VIX method run on close prices is "
+            f"{r['median_vix_minus_this_volpts']:+.2f} vol pts (median absolute gap "
+            f"{r['median_abs_diff_volpts']:.2f}; correlation of daily changes "
+            f"{r['corr_daily_changes']:.2f}).")
     sens = metrics.get("rate_sensitivity") or {}
     if any(v.get("n") for v in sens.values()):
         lines.append("")
@@ -238,7 +339,10 @@ def generate_report(raw_dir: Path, results_dir: Path, figs_dir: Path,
         "rate_sensitivity": {sym: rate_sensitivity(raw_dir, picks, sym)
                              for sym in config.SYMBOLS},
     }
+    attach_realised_vol(metrics)
     metrics["summary"] = summarise(metrics, extras_list)
+    metrics["vix_comparison"] = vix_comparison(metrics)
+    metrics["out_of_sample"] = out_of_sample(results_dir / "model_comparison.json")
     metrics = clean_floats(metrics)
     (results_dir / "metrics.json").write_text(
         json.dumps(metrics, indent=1, allow_nan=False) + "\n")

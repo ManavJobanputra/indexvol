@@ -22,6 +22,7 @@ from . import config
 from .arbitrage import butterfly_violations, calendar_violations
 from .clean import build_snapshot
 from .data import bhavcopy_path, read_bhavcopy, read_vix, vix_path
+from .factors import surface_factors
 from .greeks import contract_greeks
 from .pricing import black76_greeks_arr, black76_price
 from .surface import Surface, fit_model
@@ -274,6 +275,8 @@ def snapshot_result(df: pd.DataFrame, symbol: str, date: str, raw_dir: Path,
         "butterfly_violations": int(butterfly_violations(fits)),
         "calendar_violations": int(calendar_violations(fits)),
         "atm_iv_30d": atm_iv_30d,
+        "factors": surface_factors(surface),
+        "index_close": float(np.median(snap.rows["underlying"])) if len(snap.rows) else None,
         "india_vix": india_vix(raw_dir, date),
     }
     extras = {"snapshot": snap, "otm": otm, "fits": fits, "surface": surface,
@@ -317,7 +320,8 @@ def contract_greeks_table(extras) -> pd.DataFrame:
     return g[cols].sort_values(["expiry", "strike"]).reset_index(drop=True)
 
 
-def process_date(raw_dir: Path, date: str, model: str | None = None, **fit_kwargs):
+def process_date(raw_dir: Path, date: str, model: str | None = None,
+                 sessions: list[str] | None = None, **fit_kwargs):
     """All symbols for one date. Returns (snapshots, extras, failures); never raises."""
     snapshots, extras, failures = [], [], []
     path = bhavcopy_path(raw_dir, dt.date.fromisoformat(date))
@@ -337,6 +341,9 @@ def process_date(raw_dir: Path, date: str, model: str | None = None, **fit_kwarg
                              "traceback": traceback.format_exc(limit=3)})
             logger.error("snapshot %s %s failed: %s", date, symbol, exc)
             continue
+        if symbol == "NIFTY":
+            from .vix import vix_replica
+            m["vix_replica"] = clean_floats(vix_replica(df, date, symbol, sessions=sessions))
         if m["n_rows"] == 0:
             failures.append({"date": date, "symbol": symbol, "stage": "snapshot",
                              "error": "no IDO rows for symbol"})
@@ -354,15 +361,16 @@ def run_all(raw_dir: Path, start: str | None = None, end: str | None = None,
     and returned; they are never skipped silently.
     """
     dates = list_raw_dates(raw_dir, start, end)
+    sessions = list_raw_dates(raw_dir)  # every known trading date, for the VIX roll rule
     results = []
     if processes > 1 and len(dates) > 1:
         from concurrent.futures import ProcessPoolExecutor
         with ProcessPoolExecutor(max_workers=processes) as pool:
-            futs = [pool.submit(process_date, raw_dir, d, model, **fit_kwargs)
+            futs = [pool.submit(process_date, raw_dir, d, model, sessions, **fit_kwargs)
                     for d in dates]
             results = [f.result() for f in futs]  # in date order, deterministic
     else:
-        results = [process_date(raw_dir, d, model, **fit_kwargs) for d in dates]
+        results = [process_date(raw_dir, d, model, sessions, **fit_kwargs) for d in dates]
     snapshots, extras_list, failures = [], [], []
     for s, e, f in results:
         snapshots.extend(s)

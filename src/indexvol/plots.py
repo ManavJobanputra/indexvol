@@ -81,22 +81,28 @@ def plot_surface(extras_list, symbol: str, path: Path) -> bool:
     e = rows[-1]
     surf = e["surface"]
     ts = np.array([f.T for f in surf.fits])
-    k_lo = min(f.ks.min() for f in surf.fits)
-    k_hi = max(f.ks.max() for f in surf.fits)
+    # show the liquid centre: at most k in [-0.15, 0.10], never beyond the observed strikes
+    k_lo = max(min(f.ks.min() for f in surf.fits), -0.15)
+    k_hi = min(max(f.ks.max() for f in surf.fits), 0.10)
     t_max = min(ts.max(), 0.5)
     ks = np.linspace(k_lo, k_hi, 160)
     Ts = np.linspace(ts.min(), t_max, 120)
     K, T = np.meshgrid(ks, Ts)
     iv = np.ma.masked_invalid(surf.iv(K, T) * 100)
     fig, ax = plt.subplots(figsize=(8, 4.8))
-    im = ax.pcolormesh(K, T * config.DAYS_PER_YEAR, iv, shading="auto", cmap="Blues")
-    fig.colorbar(im, ax=ax, label="implied vol (%)")
+    # colour range = 2nd-98th percentile so a few-day expiry's steep wings don't wash out the rest
+    lo, hi = np.percentile(iv.compressed(), [2, 98]) if iv.count() else (None, None)
+    im = ax.pcolormesh(K, T * config.DAYS_PER_YEAR, iv, shading="auto", cmap="Blues",
+                       vmin=lo, vmax=hi)
+    fig.colorbar(im, ax=ax, extend="both",
+                 label="implied vol (%), colour clipped at 2nd/98th percentile")
     for t in ts[ts <= t_max]:
         ax.axhline(t * config.DAYS_PER_YEAR, color=INK, lw=0.4, alpha=0.5)
     ax.set_xlabel("log-moneyness k = ln(K/F)")
     ax.set_ylabel("days to expiry")
-    ax.set_title(f"{symbol} implied vol surface {e['snapshot'].date} (expiries up to 6 months; "
-                 "grey lines = fitted expiries; blank = no data, not extrapolated)")
+    ax.grid(False)
+    ax.set_title(f"{symbol} implied vol surface, {e['snapshot'].date}\n"
+                 "lines: fitted expiries; blank: outside the data (no extrapolation)")
     _save(fig, path)
     return True
 
@@ -150,6 +156,7 @@ def plot_greek_heatmaps(extras_list, symbol: str, prefix: Path) -> list[Path]:
                            shading="auto", cmap=cmap)
         cb_label = label if name != "theta" else "minus theta (index points per day)"
         fig.colorbar(im, ax=ax, label=cb_label)
+        ax.grid(False)
         ax.set_xlabel("log-moneyness k = ln(K/F)")
         ax.set_ylabel("days to expiry")
         ax.set_title(f"{symbol} {label}\nfrom the fitted surface, {e['snapshot'].date}, "
@@ -197,28 +204,59 @@ def plot_error_by_moneyness(extras_list, symbol: str, path: Path) -> bool:
     return True
 
 
-def plot_iv_vs_vix(metrics: dict, path: Path) -> bool:
-    fig, ax = plt.subplots(figsize=(8, 4.5))
-    any_data = False
-    for sym in config.SYMBOLS:
-        s = sorted([x for x in metrics["snapshots"] if x["symbol"] == sym], key=lambda x: x["date"])
-        d = pd.to_datetime([x["date"] for x in s])
-        v = np.array([x["atm_iv_30d"] if x["atm_iv_30d"] is not None else np.nan for x in s])
-        if np.isfinite(v).any():
-            ax.plot(d, v * 100, marker="o", ms=3, color=SYMBOL_COLOR[sym],
-                    label=f"{sym} 30-day ATM IV (surface)")
-            any_data = True
-    vix = {x["date"]: x["india_vix"] for x in metrics["snapshots"] if x["india_vix"] is not None}
-    if vix:
-        dv = sorted(vix)
-        ax.plot(pd.to_datetime(dv), [vix[x] for x in dv], color=INK, ls="--", label="India VIX")
-    if not any_data:
-        plt.close(fig)
+def plot_vix(metrics: dict, path: Path) -> bool:
+    s = sorted([x for x in metrics["snapshots"] if x["symbol"] == "NIFTY"],
+               key=lambda x: x["date"])
+    if not s:
         return False
+    d = pd.to_datetime([x["date"] for x in s])
+
+    def series(get):
+        return np.array([get(x) if get(x) is not None else np.nan for x in s], dtype=float)
+
+    vix = series(lambda x: x.get("india_vix"))
+    rep = series(lambda x: (x.get("vix_replica") or {}).get("vix_replica")) * 100
+    atm = series(lambda x: x.get("atm_iv_30d")) * 100
+    fig, ax = plt.subplots(figsize=(8, 4.5))
+    ax.plot(d, vix, color=INK, ls="--", label="India VIX (NSE, from order-book quotes)")
+    ax.plot(d, rep, color=SERIES[1], label="VIX-style replica from close prices (this repo)")
+    ax.plot(d, atm, color=SERIES[0], label="NIFTY 30-day ATM implied vol (surface)")
     ax.xaxis.set_major_formatter(mdates.DateFormatter("%d %b\n%Y"))
     ax.set_ylabel("annualised vol (%)")
-    ax.set_title("30-day ATM implied vol vs India VIX (gaps: no expiry at or within 30 days)")
+    ax.set_title("NIFTY: India VIX, a replica of its method on close prices, and ATM vol")
     ax.legend(fontsize=8)
+    _save(fig, path)
+    return True
+
+
+def plot_factors(metrics: dict, symbol: str, path: Path) -> bool:
+    s = sorted([x for x in metrics["snapshots"] if x["symbol"] == symbol],
+               key=lambda x: x["date"])
+    if not s:
+        return False
+    d = pd.to_datetime([x["date"] for x in s])
+
+    def series(key, scale=100.0):
+        vals = [x["factors"].get(key) for x in s]
+        return np.array([np.nan if v is None else v for v in vals], dtype=float) * scale
+
+    fig, axes = plt.subplots(4, 1, figsize=(8, 8.5), sharex=True)
+    rv = np.array([x.get("realised_vol_20d") if x.get("realised_vol_20d") is not None
+                   else np.nan for x in s], dtype=float) * 100
+    axes[0].plot(d, series("atm_30d"), color=SERIES[0], label="30-day ATM implied vol")
+    axes[0].plot(d, rv, color=SERIES[1], label="20-session realised vol of the index close")
+    axes[0].set_ylabel("vol (%)")
+    axes[0].legend(fontsize=8)
+    panels = ((axes[1], "rr25_30d", "25-delta risk reversal\n(call - put, vol pts)"),
+              (axes[2], "bf25_30d", "25-delta butterfly\n(vol pts)"),
+              (axes[3], "slope_30_90", "ATM 90d - 30d\n(vol pts)"))
+    for ax, key, label in panels:
+        ax.plot(d, series(key), color=SERIES[0])
+        ax.axhline(0, color=INK, lw=0.6)
+        ax.set_ylabel(label)
+    axes[-1].xaxis.set_major_formatter(mdates.DateFormatter("%d %b\n%Y"))
+    axes[0].set_title(f"{symbol} daily surface factors, {len(s)} sessions\n"
+                      "(descriptive only: too short a sample for any trading conclusion)")
     _save(fig, path)
     return True
 
@@ -234,4 +272,6 @@ def write_figures(extras_list, metrics: dict, figs_dir: Path) -> None:
         plot_atm_term(extras_list, symbol, figs_dir / f"atm_term_{slug}.png")
         plot_greek_heatmaps(extras_list, symbol, figs_dir / f"greeks_{slug}")
         plot_error_by_moneyness(extras_list, symbol, figs_dir / f"error_moneyness_{slug}.png")
-    plot_iv_vs_vix(metrics, figs_dir / "iv_vs_vix.png")
+    plot_vix(metrics, figs_dir / "vix_replica.png")
+    for symbol in config.SYMBOLS:
+        plot_factors(metrics, symbol, figs_dir / f"factors_{symbol.lower()}.png")
