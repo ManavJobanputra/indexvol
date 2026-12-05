@@ -1,64 +1,39 @@
 # IndexVol
 
-Implied volatility surface analytics for NIFTY and BankNifty index options, built from NSE
-end-of-day F&O bhavcopy data. It prices options with Black-76 / Black-Scholes-Merton, inverts
-observed close prices to implied volatility, fits a raw-SVI surface per expiry, interpolates
-across maturity in total variance, checks for butterfly and calendar arbitrage, and reports
-repricing error and Greeks. Every number in this README is produced by `indexvol report` from the
-cached raw data.
+Implied-volatility surfaces for NIFTY and BankNifty index options from the NSE end-of-day F&O
+bhavcopy. The code backs out each expiry's forward from put-call parity, inverts option close
+prices to implied vols, fits an arbitrage-checked SVI smile per expiry, joins the expiries into a
+surface, and measures how well it prices strikes it was not fitted to, against a plain
+interpolation baseline. It also rebuilds NSE's India VIX method from the same close prices.
 
-![NIFTY implied volatility surface](docs/figures/smiles_nifty.png)
-
-## What it does
-
-- Downloads NSE F&O bhavcopy sessions and India VIX, cached under `data/raw/`.
-- Cleans each session (zero volume, non-positive price, expired, bound violations, missing forward)
-  with logged drop counts.
-- Derives each expiry's forward from put-call parity over the five nearest strike pairs, falling
-  back to the futures curve and flagging the method used.
-- Inverts close prices to implied volatility with a safeguarded Newton/bisection solver.
-- Fits raw SVI to out-of-the-money options per expiry (vega-weighted, bounded, fixed seed) and
-  interpolates total variance linearly in maturity.
-- Reports surface repricing error against the observed close, a held-out strike test, and butterfly
-  and calendar arbitrage diagnostics.
-
-## Quickstart
-
-```
-python -m venv .venv && . .venv/bin/activate
-pip install -e '.[dev]'
-
-indexvol fetch --sessions 20      # download recent sessions into data/raw/ (network)
-indexvol build --date 2025-11-28  # clean and price one snapshot, prints metrics JSON
-indexvol report                   # regenerate results/ and docs/figures/ from cached data (no network)
-```
-
-`indexvol report` takes no arguments, uses only `data/raw/`, and is deterministic. It is the single
-command that reproduces everything committed under `results/` and `docs/figures/`.
+![NIFTY smiles: close-price implied vols and constrained SVI fits](docs/figures/smiles_nifty.png)
 
 ## Results
 
-The tables below are generated from `results/metrics.json` by `indexvol report`; do not edit them
-by hand.
+Every number below is written by `indexvol report` from `results/metrics.json`.
 
 <!-- BEGIN RESULTS -->
-Sessions: 60 trading days, 2026-09-07 to 2026-12-04, both symbols. Model: constrained raw SVI per expiry (Lee bound, butterfly and calendar penalties), total variance linear in T, no extrapolation.
+Sessions: 60 trading days, 2026-09-07 to 2026-12-04, both symbols. Model: constrained raw SVI per expiry, vega-weighted (Lee bound, butterfly and calendar penalties), total variance linear in T, no extrapolation; chosen by a rule fixed in advance, see `results/MODEL_COMPARISON.md`.
 
 | | NIFTY | BANKNIFTY |
 |---|---|---|
 | option rows per session (median) | 1882 | 958 |
-| IVs solved per session, min / median / max | 696 / 1020 / 1416 | 252 / 445 / 734 |
-| of which OTM and fitted, median | 697 | 306 |
-| expiries fitted / seen (fewer than 10 strikes: not fitted) | 581 / 702 | 213 / 240 |
-| SVI fit error vs close, median (in sample) | 3.23%, 0.99 pts, 0.151 vol pts | 3.05%, 3.74 pts, 0.173 vol pts |
-| SVI held-out strikes, median | 3.28%, 1.03 pts, 0.153 vol pts (n=9810) | 3.03%, 3.85 pts, 0.177 vol pts (n=4281) |
-| PCHIP held-out strikes, median | 1.66%, 0.48 pts, 0.077 vol pts (n=9810) | 1.48%, 1.44 pts, 0.085 vol pts (n=4281) |
+| IVs solved per session, min / median / max | 674 / 1005 / 1402 | 252 / 440 / 740 |
+| of which OTM and fitted, median | 690 | 301 |
+| expiries fitted / seen (fewer than 10 strikes: not fitted) | 571 / 583 | 213 / 222 |
+| SVI fit error vs close, median (in sample) | 3.26%, 1.00 pts, 0.152 vol pts | 3.00%, 3.71 pts, 0.172 vol pts |
+| SVI held-out strikes, median | 3.26%, 1.04 pts, 0.153 vol pts (n=9810) | 3.04%, 3.86 pts, 0.176 vol pts (n=4283) |
+| PCHIP held-out strikes, median | 1.66%, 0.48 pts, 0.077 vol pts (n=9810) | 1.48%, 1.45 pts, 0.085 vol pts (n=4283) |
 | butterfly violations (grid points, all sessions) | 0 (0 sessions) | 0 (0 sessions) |
 | calendar violations (grid points, all sessions) | 0 (0 sessions) | 0 (0 sessions) |
-| fits ending on a parameter bound | 214 | 105 |
-| futures vs parity forward, median gap | 0.2 bp | 1.5 bp |
+| fits ending on a parameter bound | 201 | 103 |
+| parity forward vs futures close, abs gap median / p90 / max | 2.4 / 5.7 / 11.9 bp (n=177) | 2.8 / 8.5 / 30.3 bp (n=175) |
 
 Errors are medians over all points pooled across sessions, measured against the exchange close price (the data has no bid/ask, so there is no mid). Held-out: every fourth strike of each expiry is removed, the smiles are refitted on the rest, and both models are scored on the same held-out strikes.
+
+Out of sample: on the last 30 sessions (2026-10-22 to 2026-12-04), after the model was chosen on the first half, held-out error is 0.177 vol pts for the chosen SVI, 0.173 for unconstrained SVI (657 butterfly violations) and 0.088 for PCHIP (both symbols, 7824 held-out strikes).
+
+India VIX against this repo (NIFTY, 60 sessions): VIX minus the 30-day ATM implied vol is +1.27 vol pts (median); VIX minus a replica of NSE's VIX method run on close prices is -0.06 vol pts (median absolute gap 0.09; correlation of daily changes 0.95).
 
 Rate sensitivity of 30-day ATM implied vol to the assumed rate (+/-100 bp), median over the sampled sessions:
 
@@ -68,52 +43,61 @@ Rate sensitivity of 30-day ATM implied vol to the assumed rate (+/-100 bp), medi
 | BANKNIFTY | 3 | 14.81% | -0.008 vol pts | +0.008 vol pts |
 <!-- END RESULTS -->
 
-See `results/SUMMARY.md` for the full per-session breakdown.
+**Reading the table.** The SVI smiles are free of butterfly and calendar arbitrage on the check
+grids, but a monotone cubic interpolation (PCHIP) of the same points prices held-out strikes about
+twice as accurately (in vol points). That is a real result, not a bug: five parameters per expiry
+cannot follow every local wiggle of a dense weekly NIFTY smile, and PCHIP can, at the price of
+guaranteeing nothing about arbitrage. The full comparison, including unconstrained SVI and SSVI,
+and the rule used to choose the model before seeing the second half of the data, is in
+[`results/MODEL_COMPARISON.md`](results/MODEL_COMPARISON.md).
 
-The two errors are kept separate. The **solver round trip** (invert the close, then reprice) is near
-zero by construction and only validates the inverter. The **surface repricing error** reprices each
-observed option from the fitted surface and compares to the close; that is the number in the table,
-and it is against the close, never a mid, because the bhavcopy carries no bid/ask.
+## What is hard about it
 
-## Method summary
+- **Closes, not quotes.** One close price per contract, no bid/ask, and zero-volume contracts
+  carry yesterday's close. Errors are against the close price; there is no mid.
+- **The forward is not in the file.** It is backed out per expiry from put-call parity on the
+  strikes nearest the money and checked against the futures close.
+- **Arbitrage.** A free five-parameter smile fitted to noisy closes can imply a negative density or
+  a longer expiry cheaper than a shorter one. The fit makes non-negative variance and Lee's wing
+  bound exact and penalises butterfly and calendar arbitrage; remaining violations are counted.
+- **Short expiries.** NIFTY lists weekly options; a few-day smile is steep and its closes are small.
 
-- **Pricing**: Black-76 on the forward; Black-Scholes-Merton via `F = S e^{(r-q)T}`.
-- **IV**: safeguarded Newton inside a bisection bracket on the discounted price; returns a reason
-  code in the vectorised API.
-- **Forward**: median put-call parity forward over the five nearest strikes; futures/curve fallback,
-  flagged.
-- **Surface**: raw SVI `w(k) = a + b(rho(k-m) + sqrt((k-m)^2 + s^2))`, OTM only, bounded
-  multi-start least squares, vega weighted, fixed seed.
-- **Across maturity**: linear interpolation of total variance in `T` at fixed `k`, no extrapolation.
-- **Baseline**: PCHIP interpolation of total variance in `k`.
-- **Diagnostics**: Gatheral `g(k) >= 0` (butterfly), total variance non-decreasing in `T`
-  (calendar).
+## What it cannot do
 
-Details in [`docs/METHODOLOGY.md`](docs/METHODOLOGY.md), data in [`docs/DATA.md`](docs/DATA.md),
-caveats in [`docs/LIMITATIONS.md`](docs/LIMITATIONS.md).
+It cannot measure error against a mid (there is none), say anything about trading performance or
+forecasting (60 sessions of one regime), or price outside the observed strikes and expiries (the
+surface does not extrapolate). See [`docs/LIMITATIONS.md`](docs/LIMITATIONS.md).
+
+## Run it
+
+```
+python -m venv .venv && . .venv/bin/activate
+pip install -e '.[dev]'
+indexvol fetch --sessions 60   # latest sessions into data/raw/ (network, 1 request/s, cached)
+indexvol report                # results/ and docs/figures/ from data/raw/ (offline, deterministic)
+indexvol compare               # model comparison, results/MODEL_COMPARISON.md (offline)
+ruff check . && pytest -q      # lint and tests (no network)
+```
+
+The report window is fixed in `src/indexvol/config.py`; two runs give byte-identical
+`metrics.json`.
 
 ## Figures
 
-- `docs/figures/surface_{nifty,banknifty}.png` - implied vol over (k, T), blank where undefined.
-- `docs/figures/smiles_{nifty,banknifty}.png` - market smiles with SVI fits.
-- `docs/figures/atm_term_{nifty,banknifty}.png` - ATM term structure.
-- `docs/figures/greeks_{nifty,banknifty}_{delta,gamma,vega,theta}.png` - Greek heatmaps.
-- `docs/figures/error_moneyness_{nifty,banknifty}.png` - repricing error by moneyness.
-- `docs/figures/iv_vs_vix.png` - 30-day ATM IV against India VIX over the sample.
+- `surface_*`: implied vol over log-moneyness and maturity, blank where there is no data.
+- `smiles_*`: close-price implied vols and the fitted smiles for the nearest expiries.
+- `atm_term_*`: ATM term structure on four dates across the sample.
+- `vix_replica`: India VIX, the close-price replica of its method, and the 30-day ATM vol.
+- `factors_*`: daily 30-day ATM vol with realised vol, 25-delta risk reversal and butterfly, and
+  the 30-to-90-day ATM slope.
+- `greeks_*`: call delta, gamma, vega (per vol point) and theta (per day) across the surface.
+- `error_moneyness_*`: held-out error by moneyness, SVI against PCHIP.
 
-## Limitations
+Per-contract Greeks for the latest session are in `results/greeks_*.csv`.
 
-End-of-day closes are not synchronous; there is no bid/ask so errors are against the close; a single
-assumed rate is used; forwards come from parity with a futures fallback; raw SVI is per-expiry and
-the calendar interpolation is linear; the sample is 20 sessions. See
-[`docs/LIMITATIONS.md`](docs/LIMITATIONS.md).
+## Docs
 
-## Development
-
-```
-ruff check .     # lint
-pytest -q        # tests (no network)
-```
+[Methodology](docs/METHODOLOGY.md) · [Data](docs/DATA.md) · [Limitations](docs/LIMITATIONS.md)
 
 AI coding assistance was used to develop this repository.
 

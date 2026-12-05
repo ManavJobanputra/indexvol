@@ -44,9 +44,9 @@ matches the file name.
 | `XpryDt` | expiry date |
 | `StrkPric` | strike |
 | `OptnTp` | `CE` / `PE` |
-| `ClsPric` | the option price used everywhere (close price) |
-| `UndrlygPric` | index level, used only to find the strikes nearest the money |
-| `TtlTradgVol` | volume; zero-volume rows are dropped |
+| `ClsPric` | close price: of each option (used everywhere) and of each future (`IDF` rows) |
+| `UndrlygPric` | index close: centres the forward search when an expiry has no future, and gives realised vol |
+| `TtlTradgVol` | volume: zero-volume rows are dropped; weights the parity pairs for the forward |
 | `SttlmPric`, `LastPric`, `PrvsClsgPric` | only for the checks below |
 
 ## What the close price is (measured)
