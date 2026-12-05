@@ -19,6 +19,13 @@
       "svi_p90_abs_rel_error": 0.10041844217898234,
       "svi_median_abs_error_points": 0.8486715636872404,
       "svi_median_abs_iv_error_volpts": 0.09276053826054731,
+      "svi_median_abs_rel_error_ge20pts": 0.013483294320941423,
+      "svi_rel_error_by_moneyness": {
+        "atm": 0.009853968371563824,
+        "near": 0.026620916913905054,
+        "mid": 0.02719577847007213,
+        "far": 0.04481172836317705
+      },
       "holdout_median_abs_rel_error": 0.02600328983037415,
       "pchip_holdout_median_abs_rel_error": 0.017074530470167017,
       "butterfly_violations": 0,
@@ -41,6 +48,13 @@
       "svi_p90_abs_rel_error": 0.057649592794737615,
       "svi_median_abs_error_points": 1.439461796495582,
       "svi_median_abs_iv_error_volpts": 0.053526460349864746,
+      "svi_median_abs_rel_error_ge20pts": 0.010959529595833836,
+      "svi_rel_error_by_moneyness": {
+        "atm": 0.0043414556462973266,
+        "near": 0.011216263326356963,
+        "mid": 0.017898195716941574,
+        "far": 0.04688182965957776
+      },
       "holdout_median_abs_rel_error": 0.012993886031744416,
       "pchip_holdout_median_abs_rel_error": 0.010118599295590124,
       "butterfly_violations": 0,
@@ -64,6 +78,13 @@
       "svi_p90_abs_rel_error": 0.12859214116191978,
       "svi_median_abs_error_points": 1.3140632356925472,
       "svi_median_abs_iv_error_volpts": 0.1224507168404658,
+      "svi_median_abs_rel_error_ge20pts": 0.018353517232593236,
+      "svi_rel_error_by_moneyness": {
+        "atm": 0.012313369534998538,
+        "near": 0.04029939110805464,
+        "mid": 0.04750082032733538,
+        "far": 0.048668728247405146
+      },
       "holdout_median_abs_rel_error": 0.0335755043432128,
       "pchip_holdout_median_abs_rel_error": 0.01459458905863965,
       "butterfly_violations": 0,
@@ -86,6 +107,13 @@
       "svi_p90_abs_rel_error": 0.06885019057999478,
       "svi_median_abs_error_points": 1.87376694933549,
       "svi_median_abs_iv_error_volpts": 0.07571981561653451,
+      "svi_median_abs_rel_error_ge20pts": 0.012930860345156146,
+      "svi_rel_error_by_moneyness": {
+        "atm": 0.007776292197815875,
+        "near": 0.013421643443389659,
+        "mid": 0.025333977595445763,
+        "far": 0.04163446615361561
+      },
       "holdout_median_abs_rel_error": 0.011988873340549875,
       "pchip_holdout_median_abs_rel_error": 0.0061849074539171425,
       "butterfly_violations": 0,
@@ -109,6 +137,13 @@
       "svi_p90_abs_rel_error": 0.10849011720216979,
       "svi_median_abs_error_points": 0.9799584474086558,
       "svi_median_abs_iv_error_volpts": 0.11429966401937525,
+      "svi_median_abs_rel_error_ge20pts": 0.019263214872622107,
+      "svi_rel_error_by_moneyness": {
+        "atm": 0.011977291187006802,
+        "near": 0.033900607641452515,
+        "mid": 0.045426116137837064,
+        "far": 0.045936312499211845
+      },
       "holdout_median_abs_rel_error": 0.03294803911314163,
       "pchip_holdout_median_abs_rel_error": 0.01563306080204961,
       "butterfly_violations": 0,
@@ -131,6 +166,13 @@
       "svi_p90_abs_rel_error": 0.09721419108021716,
       "svi_median_abs_error_points": 1.8639397992142506,
       "svi_median_abs_iv_error_volpts": 0.09582819732128767,
+      "svi_median_abs_rel_error_ge20pts": 0.01415995651113351,
+      "svi_rel_error_by_moneyness": {
+        "atm": 0.009018154489985813,
+        "near": 0.013407690305277262,
+        "mid": 0.03694791948605,
+        "far": 0.046039418515093036
+      },
       "holdout_median_abs_rel_error": 0.019469778101845345,
       "pchip_holdout_median_abs_rel_error": 0.008787995791761432,
       "butterfly_violations": 0,
@@ -154,6 +196,13 @@
       "svi_p90_abs_rel_error": 0.12527861832985873,
       "svi_median_abs_error_points": 0.835486566710502,
       "svi_median_abs_iv_error_volpts": 0.11611866276896587,
+      "svi_median_abs_rel_error_ge20pts": 0.013887606396908888,
+      "svi_rel_error_by_moneyness": {
+        "atm": 0.01040088950574402,
+        "near": 0.0325272139748371,
+        "mid": 0.04472532400736522,
+        "far": 0.047014929432302954
+      },
       "holdout_median_abs_rel_error": 0.033443206007768275,
       "pchip_holdout_median_abs_rel_error": 0.013646363087023368,
       "butterfly_violations": 37,
@@ -176,6 +225,13 @@
       "svi_p90_abs_rel_error": 0.07037951190436657,
       "svi_median_abs_error_points": 1.5380041512599876,
       "svi_median_abs_iv_error_volpts": 0.08322032843961907,
+      "svi_median_abs_rel_error_ge20pts": 0.013185314937332087,
+      "svi_rel_error_by_moneyness": {
+        "atm": 0.008688086070132233,
+        "near": 0.010975928884879731,
+        "mid": 0.027371539401890105,
+        "far": 0.049858986787811754
+      },
       "holdout_median_abs_rel_error": 0.013783042798159085,
       "pchip_holdout_median_abs_rel_error": 0.0115016566755918,
       "butterfly_violations": 23,
@@ -200,6 +256,13 @@
       "svi_p90_abs_rel_error": 0.1283704680362608,
       "svi_median_abs_error_points": 1.2513964481089972,
       "svi_median_abs_iv_error_volpts": 0.14157197591073284,
+      "svi_median_abs_rel_error_ge20pts": 0.02162388645714606,
+      "svi_rel_error_by_moneyness": {
+        "atm": 0.016657440617944778,
+        "near": 0.036241088719210106,
+        "mid": 0.05259244703499163,
+        "far": 0.06811517818270302
+      },
       "holdout_median_abs_rel_error": 0.036588974121543605,
       "pchip_holdout_median_abs_rel_error": 0.014413874115915751,
       "butterfly_violations": 0,
@@ -222,6 +285,13 @@
       "svi_p90_abs_rel_error": 0.08620955367278144,
       "svi_median_abs_error_points": 1.6311888513385213,
       "svi_median_abs_iv_error_volpts": 0.09869313916152367,
+      "svi_median_abs_rel_error_ge20pts": 0.01673746363029306,
+      "svi_rel_error_by_moneyness": {
+        "atm": 0.00868332063248817,
+        "near": 0.01673746363029306,
+        "mid": 0.04117713523223898,
+        "far": 0.05314878786162753
+      },
       "holdout_median_abs_rel_error": 0.01771825617811781,
       "pchip_holdout_median_abs_rel_error": 0.015317648254984767,
       "butterfly_violations": 0,
@@ -245,6 +315,13 @@
       "svi_p90_abs_rel_error": 0.11412633083977826,
       "svi_median_abs_error_points": 1.12229273972487,
       "svi_median_abs_iv_error_volpts": 0.1335011078562577,
+      "svi_median_abs_rel_error_ge20pts": 0.023147638156172008,
+      "svi_rel_error_by_moneyness": {
+        "atm": 0.01572052515605117,
+        "near": 0.03813509291841523,
+        "mid": 0.049889389674650064,
+        "far": 0.062255863764786465
+      },
       "holdout_median_abs_rel_error": 0.03738548876036283,
       "pchip_holdout_median_abs_rel_error": 0.020442429918939648,
       "butterfly_violations": 0,
@@ -267,6 +344,13 @@
       "svi_p90_abs_rel_error": 0.09080624658895362,
       "svi_median_abs_error_points": 1.6738439102517173,
       "svi_median_abs_iv_error_volpts": 0.10321805835975043,
+      "svi_median_abs_rel_error_ge20pts": 0.01863844839237144,
+      "svi_rel_error_by_moneyness": {
+        "atm": 0.008942358466156146,
+        "near": 0.02359296959606571,
+        "mid": 0.043756298980874665,
+        "far": 0.05008210512669207
+      },
       "holdout_median_abs_rel_error": 0.02339686323360855,
       "pchip_holdout_median_abs_rel_error": 0.00965600728073348,
       "butterfly_violations": 0,
@@ -290,6 +374,13 @@
       "svi_p90_abs_rel_error": 0.0943363443350742,
       "svi_median_abs_error_points": 0.7720107435408394,
       "svi_median_abs_iv_error_volpts": 0.09200629433718174,
+      "svi_median_abs_rel_error_ge20pts": 0.01753886969437545,
+      "svi_rel_error_by_moneyness": {
+        "atm": 0.013782712977387482,
+        "near": 0.023859531618408758,
+        "mid": 0.035202905053858397,
+        "far": 0.056608724994276736
+      },
       "holdout_median_abs_rel_error": 0.026037168564127335,
       "pchip_holdout_median_abs_rel_error": 0.02044244849152864,
       "butterfly_violations": 0,
@@ -312,6 +403,13 @@
       "svi_p90_abs_rel_error": 0.09991518441131206,
       "svi_median_abs_error_points": 1.6763791512509343,
       "svi_median_abs_iv_error_volpts": 0.13304456095879214,
+      "svi_median_abs_rel_error_ge20pts": 0.02500321798285959,
+      "svi_rel_error_by_moneyness": {
+        "atm": 0.015623709365581691,
+        "near": 0.028054207714852605,
+        "mid": 0.053255690855193,
+        "far": 0.07295495734570218
+      },
       "holdout_median_abs_rel_error": 0.039519729938906414,
       "pchip_holdout_median_abs_rel_error": 0.02850452655312953,
       "butterfly_violations": 0,
@@ -335,6 +433,13 @@
       "svi_p90_abs_rel_error": 0.12167292414606834,
       "svi_median_abs_error_points": 0.969563046766325,
       "svi_median_abs_iv_error_volpts": 0.13796687371528116,
+      "svi_median_abs_rel_error_ge20pts": 0.020016679938552606,
+      "svi_rel_error_by_moneyness": {
+        "atm": 0.015355885903530436,
+        "near": 0.03584394170803665,
+        "mid": 0.053511737834029904,
+        "far": 0.04356903286347679
+      },
       "holdout_median_abs_rel_error": 0.027847230619166524,
       "pchip_holdout_median_abs_rel_error": 0.017084831402067343,
       "butterfly_violations": 0,
@@ -357,6 +462,13 @@
       "svi_p90_abs_rel_error": 0.11331862028981605,
       "svi_median_abs_error_points": 1.9632405017328711,
       "svi_median_abs_iv_error_volpts": 0.12529632611535668,
+      "svi_median_abs_rel_error_ge20pts": 0.021353713089718947,
+      "svi_rel_error_by_moneyness": {
+        "atm": 0.011432247862520208,
+        "near": 0.025397186570480117,
+        "mid": 0.0505647277451133,
+        "far": 0.0717571531562167
+      },
       "holdout_median_abs_rel_error": 0.025397901438057726,
       "pchip_holdout_median_abs_rel_error": 0.012981755919004287,
       "butterfly_violations": 0,
@@ -381,6 +493,13 @@
       "svi_p90_abs_rel_error": 0.1514274327347724,
       "svi_median_abs_error_points": 1.3854481245205035,
       "svi_median_abs_iv_error_volpts": 0.1483685895577222,
+      "svi_median_abs_rel_error_ge20pts": 0.02550384834518854,
+      "svi_rel_error_by_moneyness": {
+        "atm": 0.01746520597625973,
+        "near": 0.03688967676498224,
+        "mid": 0.06278407466719083,
+        "far": 0.04698444029633575
+      },
       "holdout_median_abs_rel_error": 0.03851891426290759,
       "pchip_holdout_median_abs_rel_error": 0.019507376939958233,
       "butterfly_violations": 0,
@@ -403,6 +522,13 @@
       "svi_p90_abs_rel_error": 0.13381905626716953,
       "svi_median_abs_error_points": 1.7692448890540433,
       "svi_median_abs_iv_error_volpts": 0.13286328138706616,
+      "svi_median_abs_rel_error_ge20pts": 0.018297031349993758,
+      "svi_rel_error_by_moneyness": {
+        "atm": 0.012181516485709518,
+        "near": 0.024540918822095418,
+        "mid": 0.051613298996579945,
+        "far": 0.09174590600951614
+      },
       "holdout_median_abs_rel_error": 0.027983312185198544,
       "pchip_holdout_median_abs_rel_error": 0.020341181120794888,
       "butterfly_violations": 0,
@@ -426,6 +552,13 @@
       "svi_p90_abs_rel_error": 0.07664148243622229,
       "svi_median_abs_error_points": 0.7489249732965035,
       "svi_median_abs_iv_error_volpts": 0.08567875588440799,
+      "svi_median_abs_rel_error_ge20pts": 0.015828175134234148,
+      "svi_rel_error_by_moneyness": {
+        "atm": 0.010425957216861756,
+        "near": 0.025044378961559755,
+        "mid": 0.02962426059381667,
+        "far": 0.03438049069046858
+      },
       "holdout_median_abs_rel_error": 0.020864391195012225,
       "pchip_holdout_median_abs_rel_error": 0.012127162895669919,
       "butterfly_violations": 0,
@@ -448,6 +581,13 @@
       "svi_p90_abs_rel_error": 0.12403664094397646,
       "svi_median_abs_error_points": 1.6641155852337377,
       "svi_median_abs_iv_error_volpts": 0.13916564539949786,
+      "svi_median_abs_rel_error_ge20pts": 0.02197011435551251,
+      "svi_rel_error_by_moneyness": {
+        "atm": 0.010035455637114514,
+        "near": 0.03064881903304196,
+        "mid": 0.05208261882861823,
+        "far": 0.07304077032874395
+      },
       "holdout_median_abs_rel_error": 0.034022336788451644,
       "pchip_holdout_median_abs_rel_error": 0.01559008124150181,
       "butterfly_violations": 0,
@@ -471,6 +611,13 @@
       "svi_p90_abs_rel_error": 0.0772329866489943,
       "svi_median_abs_error_points": 0.6542044993355276,
       "svi_median_abs_iv_error_volpts": 0.0760354549031575,
+      "svi_median_abs_rel_error_ge20pts": 0.01374325211926598,
+      "svi_rel_error_by_moneyness": {
+        "atm": 0.009067364383452563,
+        "near": 0.016897779588519173,
+        "mid": 0.03158130380210017,
+        "far": 0.032174812824195397
+      },
       "holdout_median_abs_rel_error": 0.019930453139563282,
       "pchip_holdout_median_abs_rel_error": 0.013691387318148101,
       "butterfly_violations": 0,
@@ -493,6 +640,13 @@
       "svi_p90_abs_rel_error": 0.11291967605320516,
       "svi_median_abs_error_points": 1.823650619976945,
       "svi_median_abs_iv_error_volpts": 0.12772440831511772,
+      "svi_median_abs_rel_error_ge20pts": 0.0204594620940352,
+      "svi_rel_error_by_moneyness": {
+        "atm": 0.011604877953201979,
+        "near": 0.02967542953367918,
+        "mid": 0.04319622081881838,
+        "far": 0.062043231394356725
+      },
       "holdout_median_abs_rel_error": 0.03894706812265854,
       "pchip_holdout_median_abs_rel_error": 0.008216824776601772,
       "butterfly_violations": 0,
@@ -516,6 +670,13 @@
       "svi_p90_abs_rel_error": 0.11989371247500641,
       "svi_median_abs_error_points": 1.0752183077857085,
       "svi_median_abs_iv_error_volpts": 0.13327526069793483,
+      "svi_median_abs_rel_error_ge20pts": 0.02384952964000584,
+      "svi_rel_error_by_moneyness": {
+        "atm": 0.014485734754948437,
+        "near": 0.02810534619956333,
+        "mid": 0.04881097006980085,
+        "far": 0.0585025537355795
+      },
       "holdout_median_abs_rel_error": 0.03290866556208753,
       "pchip_holdout_median_abs_rel_error": 0.021412764106301635,
       "butterfly_violations": 0,
@@ -538,6 +699,13 @@
       "svi_p90_abs_rel_error": 0.13853677339495243,
       "svi_median_abs_error_points": 1.723125002945392,
       "svi_median_abs_iv_error_volpts": 0.11993009038222258,
+      "svi_median_abs_rel_error_ge20pts": 0.02218876249276342,
+      "svi_rel_error_by_moneyness": {
+        "atm": 0.011514363152381253,
+        "near": 0.025774376521403415,
+        "mid": 0.0715749003047087,
+        "far": 0.0791068398671545
+      },
       "holdout_median_abs_rel_error": 0.04127770230030183,
       "pchip_holdout_median_abs_rel_error": 0.025616777274448013,
       "butterfly_violations": 0,
@@ -561,6 +729,13 @@
       "svi_p90_abs_rel_error": 0.14850639130543114,
       "svi_median_abs_error_points": 1.0004246794331095,
       "svi_median_abs_iv_error_volpts": 0.143085506396054,
+      "svi_median_abs_rel_error_ge20pts": 0.021184243713056862,
+      "svi_rel_error_by_moneyness": {
+        "atm": 0.01809731581848353,
+        "near": 0.0390574706250847,
+        "mid": 0.04554240391251274,
+        "far": 0.05996346820309669
+      },
       "holdout_median_abs_rel_error": 0.033074033842062485,
       "pchip_holdout_median_abs_rel_error": 0.017357078997560546,
       "butterfly_violations": 0,
@@ -583,6 +758,13 @@
       "svi_p90_abs_rel_error": 0.17664487109588445,
       "svi_median_abs_error_points": 1.1926352762250296,
       "svi_median_abs_iv_error_volpts": 0.15395633361303812,
+      "svi_median_abs_rel_error_ge20pts": 0.01930222835335204,
+      "svi_rel_error_by_moneyness": {
+        "atm": 0.006666496564727997,
+        "near": 0.033926120904552354,
+        "mid": 0.07869120765839967,
+        "far": 0.08186302825680773
+      },
       "holdout_median_abs_rel_error": 0.043318082598268845,
       "pchip_holdout_median_abs_rel_error": 0.01766456058976599,
       "butterfly_violations": 0,
@@ -607,6 +789,13 @@
       "svi_p90_abs_rel_error": 0.1627908651345227,
       "svi_median_abs_error_points": 1.432200992912641,
       "svi_median_abs_iv_error_volpts": 0.15558171101900942,
+      "svi_median_abs_rel_error_ge20pts": 0.024466984225614438,
+      "svi_rel_error_by_moneyness": {
+        "atm": 0.01624895585908696,
+        "near": 0.050378970761316186,
+        "mid": 0.05641548104784233,
+        "far": 0.047555785145279014
+      },
       "holdout_median_abs_rel_error": 0.033549258497421755,
       "pchip_holdout_median_abs_rel_error": 0.014865622443701286,
       "butterfly_violations": 0,
@@ -629,6 +818,13 @@
       "svi_p90_abs_rel_error": 0.23106613338931653,
       "svi_median_abs_error_points": 1.1886430823315042,
       "svi_median_abs_iv_error_volpts": 0.17760196173775278,
+      "svi_median_abs_rel_error_ge20pts": 0.01734405289835607,
+      "svi_rel_error_by_moneyness": {
+        "atm": 0.01430160153741012,
+        "near": 0.02606358324553486,
+        "mid": 0.09242193573360802,
+        "far": 0.061043534960023065
+      },
       "holdout_median_abs_rel_error": 0.05388007357809805,
       "pchip_holdout_median_abs_rel_error": 0.015162690800818862,
       "butterfly_violations": 0,
@@ -652,6 +848,13 @@
       "svi_p90_abs_rel_error": 0.16389506748010846,
       "svi_median_abs_error_points": 1.2712965117072699,
       "svi_median_abs_iv_error_volpts": 0.12707367097147815,
+      "svi_median_abs_rel_error_ge20pts": 0.020623779975493327,
+      "svi_rel_error_by_moneyness": {
+        "atm": 0.01398519691940362,
+        "near": 0.04448421190347634,
+        "mid": 0.045869359959140064,
+        "far": 0.04704588771256874
+      },
       "holdout_median_abs_rel_error": 0.030107999350746314,
       "pchip_holdout_median_abs_rel_error": 0.010749853893737362,
       "butterfly_violations": 0,
@@ -674,6 +877,13 @@
       "svi_p90_abs_rel_error": 0.19179767428020225,
       "svi_median_abs_error_points": 1.2122571268707558,
       "svi_median_abs_iv_error_volpts": 0.1634667844201687,
+      "svi_median_abs_rel_error_ge20pts": 0.024245352699256685,
+      "svi_rel_error_by_moneyness": {
+        "atm": 0.013896346731501133,
+        "near": 0.043219731274075614,
+        "mid": 0.057584468601070214,
+        "far": 0.06775176187489203
+      },
       "holdout_median_abs_rel_error": 0.04735782146048321,
       "pchip_holdout_median_abs_rel_error": 0.022806786844043036,
       "butterfly_violations": 0,
@@ -697,6 +907,13 @@
       "svi_p90_abs_rel_error": 0.12514613621417892,
       "svi_median_abs_error_points": 0.9873383467875936,
       "svi_median_abs_iv_error_volpts": 0.10857277759580286,
+      "svi_median_abs_rel_error_ge20pts": 0.017238851947523774,
+      "svi_rel_error_by_moneyness": {
+        "atm": 0.014691615671831857,
+        "near": 0.03350787032536079,
+        "mid": 0.03167312851321408,
+        "far": 0.03951522649757614
+      },
       "holdout_median_abs_rel_error": 0.021580952713693084,
       "pchip_holdout_median_abs_rel_error": 0.014159937109804434,
       "butterfly_violations": 0,
@@ -719,6 +936,13 @@
       "svi_p90_abs_rel_error": 0.18552412327868495,
       "svi_median_abs_error_points": 0.9395295930711947,
       "svi_median_abs_iv_error_volpts": 0.14966833463863627,
+      "svi_median_abs_rel_error_ge20pts": 0.0219774974071826,
+      "svi_rel_error_by_moneyness": {
+        "atm": 0.01500851444331593,
+        "near": 0.027521051343973178,
+        "mid": 0.06262895645816449,
+        "far": 0.05495560734515167
+      },
       "holdout_median_abs_rel_error": 0.045094410678094346,
       "pchip_holdout_median_abs_rel_error": 0.028611987018297466,
       "butterfly_violations": 0,
@@ -742,6 +966,13 @@
       "svi_p90_abs_rel_error": 0.15773471407760575,
       "svi_median_abs_error_points": 1.253314141831682,
       "svi_median_abs_iv_error_volpts": 0.14339574225914753,
+      "svi_median_abs_rel_error_ge20pts": 0.023418159280099403,
+      "svi_rel_error_by_moneyness": {
+        "atm": 0.01544612831577817,
+        "near": 0.045745957237901244,
+        "mid": 0.0516812088043508,
+        "far": 0.05649498770733154
+      },
       "holdout_median_abs_rel_error": 0.04149794220363878,
       "pchip_holdout_median_abs_rel_error": 0.013787523603550999,
       "butterfly_violations": 54,
@@ -764,6 +995,13 @@
       "svi_p90_abs_rel_error": 0.15765289294135254,
       "svi_median_abs_error_points": 1.07685510572699,
       "svi_median_abs_iv_error_volpts": 0.14204302423999476,
+      "svi_median_abs_rel_error_ge20pts": 0.026532743088435715,
+      "svi_rel_error_by_moneyness": {
+        "atm": 0.015777034884083226,
+        "near": 0.027993857449162184,
+        "mid": 0.05088698258723093,
+        "far": 0.08499349764948212
+      },
       "holdout_median_abs_rel_error": 0.046947496287424395,
       "pchip_holdout_median_abs_rel_error": 0.02773051932298578,
       "butterfly_violations": 0,
@@ -787,6 +1025,13 @@
       "svi_p90_abs_rel_error": 0.19884296598930432,
       "svi_median_abs_error_points": 1.454725993666898,
       "svi_median_abs_iv_error_volpts": 0.2126501309678952,
+      "svi_median_abs_rel_error_ge20pts": 0.026291682964835264,
+      "svi_rel_error_by_moneyness": {
+        "atm": 0.02263165867672698,
+        "near": 0.06977547283726726,
+        "mid": 0.07253565759732891,
+        "far": 0.05658203863275312
+      },
       "holdout_median_abs_rel_error": 0.04991027180027913,
       "pchip_holdout_median_abs_rel_error": 0.024785224807149283,
       "butterfly_violations": 39,
@@ -809,6 +1054,13 @@
       "svi_p90_abs_rel_error": 0.16432960465600494,
       "svi_median_abs_error_points": 0.9155504417067689,
       "svi_median_abs_iv_error_volpts": 0.24516451751744883,
+      "svi_median_abs_rel_error_ge20pts": 0.03138137051511987,
+      "svi_rel_error_by_moneyness": {
+        "atm": 0.02920873003040883,
+        "near": 0.04373436247175153,
+        "mid": 0.06621604181292817,
+        "far": 0.09133457196548045
+      },
       "holdout_median_abs_rel_error": 0.058360312883443254,
       "pchip_holdout_median_abs_rel_error": 0.03802925327411744,
       "butterfly_violations": 63,
@@ -833,6 +1085,13 @@
       "svi_p90_abs_rel_error": 0.21846009367423327,
       "svi_median_abs_error_points": 1.7325404552407164,
       "svi_median_abs_iv_error_volpts": 0.17106601814352307,
+      "svi_median_abs_rel_error_ge20pts": 0.027030642837217213,
+      "svi_rel_error_by_moneyness": {
+        "atm": 0.020048897726909116,
+        "near": 0.06790176000382578,
+        "mid": 0.07473410478337617,
+        "far": 0.04096827752323504
+      },
       "holdout_median_abs_rel_error": 0.03517597282167453,
       "pchip_holdout_median_abs_rel_error": 0.015207373943363849,
       "butterfly_violations": 20,
@@ -856,6 +1115,13 @@
       "svi_p90_abs_rel_error": 0.12232164282834172,
       "svi_median_abs_error_points": 2.935757214882506,
       "svi_median_abs_iv_error_volpts": 0.12176798088859853,
+      "svi_median_abs_rel_error_ge20pts": 0.02347355862894168,
+      "svi_rel_error_by_moneyness": {
+        "atm": 0.01608103269246232,
+        "near": 0.02422338619052469,
+        "mid": 0.047194466836787546,
+        "far": 0.04725154269806196
+      },
       "holdout_median_abs_rel_error": 0.040862329065188205,
       "pchip_holdout_median_abs_rel_error": 0.025001525642336528,
       "butterfly_violations": 0,
@@ -879,6 +1145,13 @@
       "svi_p90_abs_rel_error": 0.1410746025137565,
       "svi_median_abs_error_points": 1.145754693351229,
       "svi_median_abs_iv_error_volpts": 0.12518690503419416,
+      "svi_median_abs_rel_error_ge20pts": 0.018752912316149884,
+      "svi_rel_error_by_moneyness": {
+        "atm": 0.01699850766996594,
+        "near": 0.04137314499022777,
+        "mid": 0.04349494087858901,
+        "far": 0.0365509671603262
+      },
       "holdout_median_abs_rel_error": 0.034321866997660634,
       "pchip_holdout_median_abs_rel_error": 0.012313417713370403,
       "butterfly_violations": 0,
@@ -901,6 +1174,13 @@
       "svi_p90_abs_rel_error": 0.10817931224966303,
       "svi_median_abs_error_points": 2.7314621905472407,
       "svi_median_abs_iv_error_volpts": 0.1137112747888136,
+      "svi_median_abs_rel_error_ge20pts": 0.02192039257089687,
+      "svi_rel_error_by_moneyness": {
+        "atm": 0.011281950003492303,
+        "near": 0.020219128166758957,
+        "mid": 0.053046016425119365,
+        "far": 0.03788266324779754
+      },
       "holdout_median_abs_rel_error": 0.030791560468286287,
       "pchip_holdout_median_abs_rel_error": 0.010930563066612973,
       "butterfly_violations": 0,
@@ -924,6 +1204,13 @@
       "svi_p90_abs_rel_error": 0.19029102614725163,
       "svi_median_abs_error_points": 1.1989103328750161,
       "svi_median_abs_iv_error_volpts": 0.14737010695648756,
+      "svi_median_abs_rel_error_ge20pts": 0.021334651462982877,
+      "svi_rel_error_by_moneyness": {
+        "atm": 0.01992884328068846,
+        "near": 0.06401192304992166,
+        "mid": 0.05463434079908691,
+        "far": 0.05118623940585047
+      },
       "holdout_median_abs_rel_error": 0.03375448743390282,
       "pchip_holdout_median_abs_rel_error": 0.015429753767508823,
       "butterfly_violations": 0,
@@ -946,6 +1233,13 @@
       "svi_p90_abs_rel_error": 0.12582839719912972,
       "svi_median_abs_error_points": 2.9731119275817264,
       "svi_median_abs_iv_error_volpts": 0.1313372024323911,
+      "svi_median_abs_rel_error_ge20pts": 0.02717601948919825,
+      "svi_rel_error_by_moneyness": {
+        "atm": 0.0128719372026785,
+        "near": 0.02487260555771157,
+        "mid": 0.060491458899408074,
+        "far": 0.03901075535509107
+      },
       "holdout_median_abs_rel_error": 0.03475591464304225,
       "pchip_holdout_median_abs_rel_error": 0.010714628495230062,
       "butterfly_violations": 0,
@@ -969,6 +1263,13 @@
       "svi_p90_abs_rel_error": 0.19202105131469988,
       "svi_median_abs_error_points": 1.183631250904213,
       "svi_median_abs_iv_error_volpts": 0.13773036074420236,
+      "svi_median_abs_rel_error_ge20pts": 0.022057571778370293,
+      "svi_rel_error_by_moneyness": {
+        "atm": 0.022136824338979094,
+        "near": 0.04756266739743403,
+        "mid": 0.049040267426248285,
+        "far": 0.036725224732473735
+      },
       "holdout_median_abs_rel_error": 0.037399360857656404,
       "pchip_holdout_median_abs_rel_error": 0.01670678351814532,
       "butterfly_violations": 0,
@@ -991,6 +1292,13 @@
       "svi_p90_abs_rel_error": 0.10284215863834233,
       "svi_median_abs_error_points": 2.9737729463156484,
       "svi_median_abs_iv_error_volpts": 0.13916882428053057,
+      "svi_median_abs_rel_error_ge20pts": 0.02605275257890045,
+      "svi_rel_error_by_moneyness": {
+        "atm": 0.013502382455313065,
+        "near": 0.025486241120659857,
+        "mid": 0.05778908482722503,
+        "far": 0.0557452413427957
+      },
       "holdout_median_abs_rel_error": 0.03925788344129437,
       "pchip_holdout_median_abs_rel_error": 0.010147234829369585,
       "butterfly_violations": 0,
@@ -998,5 +1306,25 @@
       "atm_iv_30d": null,
       "india_vix": 11.62
     }
-  ]
+  ],
+  "rate_sensitivity": {
+    "NIFTY": {
+      "symbol": "NIFTY",
+      "n": 3,
+      "atm_iv_30d_base": 0.10833457413164115,
+      "atm_iv_30d_minus_100bp": 0.1082657451100495,
+      "atm_iv_30d_plus_100bp": 0.10840347203467665,
+      "shift_volpts_minus_100bp": -0.006269432789798857,
+      "shift_volpts_plus_100bp": 0.006275576007389039
+    },
+    "BANKNIFTY": {
+      "symbol": "BANKNIFTY",
+      "n": 2,
+      "atm_iv_30d_base": 0.11251380965334767,
+      "atm_iv_30d_minus_100bp": 0.11243951462052763,
+      "atm_iv_30d_plus_100bp": 0.11258976660170412,
+      "shift_volpts_minus_100bp": -0.007429503282004035,
+      "shift_volpts_plus_100bp": 0.007595694835645095
+    }
+  }
 }

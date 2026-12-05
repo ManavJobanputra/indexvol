@@ -138,26 +138,13 @@ def plot_error_by_moneyness(extras_list, symbol: str, path: Path) -> bool:
     fig, ax = plt.subplots(figsize=FIGSIZE)
     buckets = [(0.0, 0.02), (0.02, 0.05), (0.05, 0.1), (0.1, 0.2), (0.2, 10.0)]
     labels, meds = [], []
-    for fit in e["fits"]:
-        if fit.params is None:
-            continue
-        g = otm[otm["expiry"] == fit.expiry]
-        from .metrics import _surface_price_error
-        errs = _surface_price_error(fit, g)
-        obs = g["close"].to_numpy()
-        k = np.abs(np.log(g["strike"].to_numpy() / g["forward"].to_numpy()))
-        for lo, hi in buckets:
-            m = (k >= lo) & (k < hi)
-            good = m & np.isfinite(errs) & (obs > 0)
-            if good.sum():
-                pass
+    from .metrics import _surface_price_error
     # aggregate relative error by |k| bucket across all fits
     per_bucket = {b: [] for b in buckets}
     for fit in e["fits"]:
         if fit.params is None:
             continue
         g = otm[otm["expiry"] == fit.expiry]
-        from .metrics import _surface_price_error
         errs = _surface_price_error(fit, g)
         obs = g["close"].to_numpy()
         k = np.abs(np.log(g["strike"].to_numpy() / g["forward"].to_numpy()))

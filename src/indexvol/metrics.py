@@ -148,16 +148,31 @@ def snapshot_result(df: pd.DataFrame, symbol: str, date: str, raw_dir: Path):
     all_rel: list[float] = []
     all_abs: list[float] = []
     all_iv_err: list[float] = []
+    rel_ge20: list[float] = []
+    bucket_errs: dict[str, list[float]] = {"atm": [], "near": [], "mid": [], "far": []}
     for fit in fits:
         if fit.params is None:
             continue
         g = otm[otm["expiry"] == fit.expiry]
         errs = _surface_price_error(fit, g)
         obs = g["close"].to_numpy()
-        for e, o in zip(errs, obs, strict=False):
-            if np.isfinite(e) and o > 0:
-                all_abs.append(e)
-                all_rel.append(e / o)
+        k_abs = np.abs(np.log(g["strike"].to_numpy() / g["forward"].to_numpy()))
+        for e, o, kk in zip(errs, obs, k_abs, strict=False):
+            if not (np.isfinite(e) and o > 0):
+                continue
+            rel = e / o
+            all_abs.append(e)
+            all_rel.append(rel)
+            if o >= 20.0:
+                rel_ge20.append(rel)
+            if kk < 0.02:
+                bucket_errs["atm"].append(rel)
+            elif kk < 0.05:
+                bucket_errs["near"].append(rel)
+            elif kk < 0.10:
+                bucket_errs["mid"].append(rel)
+            else:
+                bucket_errs["far"].append(rel)
         k = np.log(g["strike"].to_numpy() / g["forward"].to_numpy())
         iv_fit = np.sqrt(np.maximum(fit.params.total_variance(k), 0.0) / fit.T)
         all_iv_err.extend(np.abs(iv_fit - g["iv"].to_numpy()).tolist())
@@ -196,6 +211,13 @@ def snapshot_result(df: pd.DataFrame, symbol: str, date: str, raw_dir: Path):
         "svi_median_abs_iv_error_volpts": _none(
             float(np.median(iverr) * 100.0) if iverr.size else float("nan")
         ),
+        "svi_median_abs_rel_error_ge20pts": _none(
+            float(np.median(rel_ge20)) if rel_ge20 else float("nan")
+        ),
+        "svi_rel_error_by_moneyness": {
+            name: _none(float(np.median(vals)) if vals else float("nan"))
+            for name, vals in bucket_errs.items()
+        },
         "holdout_median_abs_rel_error": _none(hold_svi),
         "pchip_holdout_median_abs_rel_error": _none(hold_pchip),
         "butterfly_violations": int(butterfly),
