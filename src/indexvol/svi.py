@@ -171,15 +171,18 @@ class _Problem:
             jd = jw / (2.0 * np.sqrt(w * self.T))[:, None] / IV_UNIT
         else:
             jd = self.sw[:, None] * jw / self.scale
-        # penalties: central differences (5 parameters, cheap)
+        # Penalties: a hinge is flat (zero gradient) wherever it is inactive, so only the active
+        # grid points need a derivative; those are taken by central differences.
         base = self._penalties(theta)
-        jp = np.empty((base.size, 5))
-        for j in range(5):
-            h = 1e-7 * max(1.0, abs(theta[j]))
-            up, dn = theta.copy(), theta.copy()
-            up[j] += h
-            dn[j] -= h
-            jp[:, j] = (self._penalties(up) - self._penalties(dn)) / (2 * h)
+        jp = np.zeros((base.size, 5))
+        active = base > 0
+        if active.any():
+            for j in range(5):
+                h = 1e-7 * max(1.0, abs(theta[j]))
+                up, dn = theta.copy(), theta.copy()
+                up[j] += h
+                dn[j] -= h
+                jp[active, j] = ((self._penalties(up) - self._penalties(dn)) / (2 * h))[active]
         return np.vstack([jd, jp])
 
 
