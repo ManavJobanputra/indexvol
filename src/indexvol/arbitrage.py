@@ -37,15 +37,3 @@ def calendar_violations(fits, n_grid: int = 101) -> int:
         wb = b.params.total_variance(k_grid)
         violations += int(np.sum(wb < wa - 1e-8))
     return violations
-
-
-def calendar_violations_surface(surface, k_grid, T_grid) -> int:
-    violations = 0
-    for k in k_grid:
-        w = surface.total_variance(np.full_like(T_grid, k), T_grid)
-        good = np.isfinite(w)
-        if good.sum() < 2:
-            continue
-        wv = w[good]
-        violations += int(np.sum(np.diff(wv) < -1e-8))
-    return violations

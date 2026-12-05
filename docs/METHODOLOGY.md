@@ -42,21 +42,25 @@ interpolation of `ln F` across the futures curve in `T`; the method used is reco
 
 ## Surface
 
-Only out-of-the-money options are fitted: puts with `K <= F`, calls with `K >= F`. For each expiry
-we fit raw SVI on total variance `w(k) = sigma^2 T` in log-moneyness `k = ln(K/F)`:
+Only out-of-the-money options are fitted: puts with `K <= F`, calls with `K >= F` (at `K == F`
+exactly the call is kept). For each expiry with at least ten such strikes (two per SVI
+parameter) we fit raw SVI on total variance `w(k) = sigma^2 T` in log-moneyness `k = ln(K/F)`:
 
 ```
 w(k) = a + b ( rho (k - m) + sqrt((k - m)^2 + s^2) )
 ```
 
-subject to `b >= 0`, `|rho| < 1`, `s > 0`, `a + b s sqrt(1 - rho^2) >= 0`. The fit is a bounded
-trust-region least-squares with a vega weighting and a fixed random seed; it uses an analytic
-Jacobian and a deterministic start plus random multi-starts. Expiries with fewer than six usable
-strikes get no SVI fit.
+The fit is constrained. Minimum variance `a + b s sqrt(1 - rho^2) >= 0` and Roger Lee's wing bound
+`b (1 + |rho|) <= 2` hold exactly by reparameterisation; `|rho| < 1` and `s > 0` are box bounds;
+Gatheral's butterfly condition `g(k) >= 0` on the observed k range and, against the previous
+expiry, `w(k) >= w_prev(k)` on the k range both observe are hinge penalties. Expiries are fitted
+in order of maturity. Fits that end on a parameter bound are counted and reported. The original
+unconstrained fit is kept (`constrained=False`) for comparison.
 
-Across maturity, total variance is interpolated linearly in `T` at fixed `k`, inside the observed
-expiry range only. There is no extrapolation beyond the observed expiries or the observed `k`
-range. The baseline for comparison is a PCHIP (monotone cubic) interpolation of `w` in `k`.
+Across maturity, total variance is interpolated linearly in `T` at fixed `k`. The surface returns
+NaN outside the fitted expiries and outside the k range observed on both bracketing expiries: there
+is no extrapolation in `T` or in `k`. The model-free baseline is a PCHIP (monotone cubic)
+interpolation of the observed `w` in `k` per expiry, also without extrapolation.
 
 ## Arbitrage diagnostics
 

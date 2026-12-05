@@ -21,8 +21,10 @@ class Snapshot:
     symbol: str
     n_rows: int
     rows: pd.DataFrame
+    rate: float = float("nan")
     forwards: dict[str, float] = field(default_factory=dict)
     forward_method: dict[str, str] = field(default_factory=dict)
+    forward_table: list[dict] = field(default_factory=list)
     drop_reasons: dict[str, int] = field(default_factory=dict)
 
 
@@ -93,8 +95,12 @@ def _interp_futures_forward(futures: pd.DataFrame, T: float, trade_date: str) ->
     return float(np.exp(np.interp(T, t_f, logf)))
 
 
-def build_snapshot(df: pd.DataFrame, symbol: str, date: str) -> Snapshot:
-    """Clean one symbol's rows for one trade date and attach forward, T, IV."""
+def build_snapshot(df: pd.DataFrame, symbol: str, date: str, rate: float | None = None) -> Snapshot:
+    """Clean one symbol's rows for one trade date and attach forward, T, IV.
+
+    ``rate`` defaults to the RBI repo rate in force on ``date`` (``config.rate_for``).
+    """
+    rate = config.rate_for(date) if rate is None else float(rate)
     opts = option_rows(df, symbol)
     n_rows = len(opts)
     drops: dict[str, int] = {}
@@ -120,6 +126,7 @@ def build_snapshot(df: pd.DataFrame, symbol: str, date: str) -> Snapshot:
     futures = futures_rows(df, symbol)
     forwards: dict[str, float] = {}
     fwd_method: dict[str, str] = {}
+    fwd_table: list[dict] = []
     underlyings = opts["underlying"].dropna()
     F_guess_underlying = float(underlyings.median()) if not underlyings.empty else np.nan
 
@@ -137,7 +144,7 @@ def build_snapshot(df: pd.DataFrame, symbol: str, date: str) -> Snapshot:
         method = "none"
         if pairs is not None:
             strikes, c, p = pairs
-            fwd = parity_forward(strikes, c, p, T, config.RATE)
+            fwd = parity_forward(strikes, c, p, T, rate)
             if np.isfinite(fwd):
                 method = "parity"
         if not np.isfinite(fwd):
@@ -151,6 +158,17 @@ def build_snapshot(df: pd.DataFrame, symbol: str, date: str) -> Snapshot:
         if fwd is not None and np.isfinite(fwd):
             forwards[expiry] = fwd
             fwd_method[expiry] = method
+            fut = fut_by_exp.get(expiry)
+            fut = float(fut) if fut is not None and pd.notna(fut) else None
+            fwd_table.append({
+                "expiry": expiry,
+                "T_days": int(round(T * config.DAYS_PER_YEAR)),
+                "forward": float(fwd),
+                "method": method,
+                "futures_close": fut,
+                # same-expiry futures close vs the forward used, in basis points
+                "futures_gap_bp": (1e4 * (fut / fwd - 1.0)) if fut and method == "parity" else None,
+            })
 
     opts["forward"] = opts["expiry"].map(forwards)
     drop(~opts["forward"].notna() | ~(opts["forward"] > 0), "no_forward")
@@ -158,7 +176,7 @@ def build_snapshot(df: pd.DataFrame, symbol: str, date: str) -> Snapshot:
     # no-arbitrage bound check and IV
     opts = opts.reset_index(drop=True)
     if len(opts):
-        disc = np.exp(-config.RATE * opts["T"].to_numpy())
+        disc = np.exp(-rate * opts["T"].to_numpy())
         K = opts["strike"].to_numpy()
         F = opts["forward"].to_numpy()
         ot = opts["opt_type"].to_numpy()
@@ -166,9 +184,16 @@ def build_snapshot(df: pd.DataFrame, symbol: str, date: str) -> Snapshot:
         hi = np.where(ot == "C", F, K) * disc
         price = opts["close"].to_numpy()
         tol = 1e-8 * np.maximum(1.0, hi)
-        bad = (price < lo - tol) | (price > hi + tol)
+        below = price < lo - tol
+        above = price > hi + tol
+        itm = np.where(ot == "C", K < F, K > F)
+        for name, mask in (("below_intrinsic_itm", below & itm),
+                           ("below_intrinsic_otm", below & ~itm),
+                           ("above_upper_bound", above)):
+            if mask.any():
+                drops[name] = drops.get(name, 0) + int(mask.sum())
+        bad = below | above
         if bad.any():
-            drops["bound_violation"] = drops.get("bound_violation", 0) + int(bad.sum())
             opts = opts[~bad].reset_index(drop=True)
 
     if len(opts):
@@ -179,7 +204,7 @@ def build_snapshot(df: pd.DataFrame, symbol: str, date: str) -> Snapshot:
             if m.any():
                 v, rs = implied_vol_vec(
                     opts["close"].to_numpy()[m], opts["forward"].to_numpy()[m],
-                    opts["strike"].to_numpy()[m], opts["T"].to_numpy()[m], config.RATE, ot,
+                    opts["strike"].to_numpy()[m], opts["T"].to_numpy()[m], rate, ot,
                 )
                 vols[m] = v
                 reasons[m] = rs
@@ -196,13 +221,13 @@ def build_snapshot(df: pd.DataFrame, symbol: str, date: str) -> Snapshot:
             sub = opts[ok]
             rep = black76_price(
                 sub["forward"].to_numpy(), sub["strike"].to_numpy(), sub["T"].to_numpy(),
-                config.RATE, sub["iv"].to_numpy(), "C",
+                rate, sub["iv"].to_numpy(), "C",
             )
             rep = np.where(
                 (sub["opt_type"] == "C").to_numpy(), rep,
                 black76_price(
                     sub["forward"].to_numpy(), sub["strike"].to_numpy(), sub["T"].to_numpy(),
-                    config.RATE, sub["iv"].to_numpy(), "P",
+                    rate, sub["iv"].to_numpy(), "P",
                 ),
             )
             opts.loc[ok, "reprice_error"] = np.abs(rep - sub["close"].to_numpy())
@@ -212,6 +237,6 @@ def build_snapshot(df: pd.DataFrame, symbol: str, date: str) -> Snapshot:
         opts["reprice_error"] = []
 
     return Snapshot(
-        date=date, symbol=symbol, n_rows=n_rows, rows=opts,
-        forwards=forwards, forward_method=fwd_method, drop_reasons=drops,
+        date=date, symbol=symbol, n_rows=n_rows, rows=opts, rate=rate,
+        forwards=forwards, forward_method=fwd_method, forward_table=fwd_table, drop_reasons=drops,
     )

@@ -95,3 +95,41 @@ def test_butterfly_violation_detected_on_bad_params():
     assert np.any(g < 0)
     f = ExpiryFit("a", 0.1, 100.0, p, k, np.full_like(k, 0.2), np.ones_like(k), None)
     assert butterfly_violations([f]) > 0
+
+
+def _fit_on(T, k):
+    p = _true_svi_params()
+    return ExpiryFit("exp", T, 100.0, p, k, np.sqrt(p.total_variance(k) / T), np.ones_like(k), None)
+
+
+def test_surface_no_extrapolation_in_k():
+    # SYNTHETIC: both slices observed on |k| <= 0.1 only
+    k = np.linspace(-0.1, 0.1, 21)
+    surf = Surface([_fit_on(0.05, k), _fit_on(0.1, k)])
+    assert np.isfinite(surf.iv(0.0, 0.075)).all()
+    out = surf.iv(np.array([-1.5, -0.11, 0.11, 1.5]), 0.075)
+    assert np.isnan(out).all()
+
+
+def test_surface_k_domain_is_intersection_of_bracketing_slices():
+    s1 = _fit_on(0.05, np.linspace(-0.10, 0.10, 21))
+    s2 = _fit_on(0.10, np.linspace(-0.20, 0.05, 26))
+    surf = Surface([s1, s2])
+    # between the slices only the shared range [-0.10, 0.05] is supported
+    assert np.isfinite(surf.iv(0.0, 0.075)).all()
+    assert np.isnan(surf.iv(0.08, 0.075)).all()
+    assert np.isnan(surf.iv(-0.15, 0.075)).all()
+    # on a slice, that slice's own observed range applies
+    assert np.isfinite(surf.iv(-0.15, 0.10)).all()
+    assert np.isfinite(surf.iv(0.08, 0.05)).all()
+
+
+def test_surface_vectorised_matches_pointwise():
+    s1 = _fit_on(0.05, np.linspace(-0.10, 0.10, 21))
+    s2 = _fit_on(0.10, np.linspace(-0.20, 0.05, 26))
+    surf = Surface([s1, s2])
+    K, T = np.meshgrid(np.linspace(-0.2, 0.1, 13), np.linspace(0.04, 0.11, 9))
+    grid = surf.total_variance(K, T)
+    for idx in np.ndindex(K.shape):
+        one = float(np.asarray(surf.total_variance(K[idx], T[idx])).ravel()[0])
+        assert (np.isnan(one) and np.isnan(grid[idx])) or one == pytest.approx(grid[idx])

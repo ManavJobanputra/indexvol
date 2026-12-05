@@ -17,14 +17,22 @@ FIGS = ROOT / "docs" / "figures"
 
 
 def cmd_fetch(args) -> int:
-    from .data import fetch_recent
-    end = dt.date.fromisoformat(args.date) if args.date else dt.date.today()
-    res = fetch_recent(end, args.sessions, DATA_RAW)
-    print(f"downloaded {len(res['downloaded'])} sessions")
+    from .data import FetchBlocked, fetch_recent, staleness_warning
+    today = dt.date.today()
+    end = dt.date.fromisoformat(args.date) if args.date else today
+    try:
+        res = fetch_recent(end, args.sessions, DATA_RAW)
+    except FetchBlocked as exc:
+        print(f"NSE refused the download ({exc}); stopping. Nothing was retried around it.")
+        return 2
+    print(f"sessions: {len(res['downloaded'])} ({res['first']} to {res['last']})")
     if res["missing"]:
-        print(f"missing (holiday/no file): {res['missing']}")
+        print(f"weekdays with no file (holidays): {res['missing']}")
     if res["vix_missing"]:
         print(f"VIX missing: {res['vix_missing']}")
+    warn = staleness_warning(res["last"], today)
+    if warn:
+        print(warn)
     return 0
 
 
@@ -55,10 +63,16 @@ def cmd_build(args) -> int:
 
 
 def cmd_report(args) -> int:
+    import time
+
     from .report import generate_report
-    generate_report(DATA_RAW, RESULTS, FIGS)
-    print(f"wrote {RESULTS / 'metrics.json'} and figures in {FIGS}")
-    return 0
+    t0 = time.time()
+    m = generate_report(DATA_RAW, RESULTS, FIGS, start=args.start, end=args.end,
+                        processes=args.processes, figures=not args.no_figures)
+    dates = sorted({s["date"] for s in m["snapshots"]})
+    print(f"{len(dates)} sessions {dates[0]}..{dates[-1]}, {len(m['failures'])} failures, "
+          f"{time.time() - t0:.0f} s; wrote {RESULTS / 'metrics.json'} and {FIGS}")
+    return 1 if m["failures"] else 0
 
 
 def main(argv=None) -> int:
@@ -75,6 +89,10 @@ def main(argv=None) -> int:
     p_build.set_defaults(func=cmd_build)
 
     p_report = sub.add_parser("report", help="regenerate results from cached raw data")
+    p_report.add_argument("--start", help="first trade date (default config.REPORT_START)")
+    p_report.add_argument("--end", help="last trade date (default config.REPORT_END)")
+    p_report.add_argument("--processes", type=int, help="worker processes (default: cores, max 8)")
+    p_report.add_argument("--no-figures", action="store_true", help="skip figure generation")
     p_report.set_defaults(func=cmd_report)
 
     args = parser.parse_args(argv)

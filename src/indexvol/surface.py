@@ -1,13 +1,24 @@
-"""Surface construction: per-expiry SVI, calendar interpolation of total variance,
-and a PCHIP baseline in log-moneyness."""
+"""Surface construction: per-expiry smiles, linear-in-T total variance, no extrapolation.
+
+Per expiry we fit a smile in total variance ``w(k) = sigma^2 T`` against log-moneyness
+``k = ln(K/F)`` from out-of-the-money options. Expiries are fitted in order of maturity so that the
+constrained SVI can be held above the previous expiry (calendar penalty). A PCHIP interpolant of
+the observed ``w`` is kept per expiry as a model-free baseline.
+
+``Surface`` interpolates ``w`` linearly in ``T`` at fixed ``k``. It returns NaN outside what the
+data supports: before the first or after the last fitted expiry, and outside the k range observed
+on *both* bracketing expiries (on an expiry itself, outside that expiry's observed range).
+"""
 
 from __future__ import annotations
 
 from dataclasses import dataclass
 
 import numpy as np
+import pandas as pd
 from scipy.interpolate import PchipInterpolator
 
+from . import config
 from .svi import SVIParams, fit_svi, iv_from_total_variance
 
 
@@ -21,100 +32,110 @@ class ExpiryFit:
     ivs: np.ndarray
     vegas: np.ndarray
     pchip: PchipInterpolator | None
+    status: str = "ok"
 
 
-def fit_expiries(rows, min_strikes: int = 6) -> list[ExpiryFit]:
-    """rows: DataFrame with expiry, T, forward, strike, iv, opt_type, vega.
+def one_point_per_strike(g: pd.DataFrame) -> pd.DataFrame:
+    """OTM rows with one row per strike. Only K == F exactly can carry both a call and a put
+    (both count as OTM there); keep the call so the choice is explicit and stable."""
+    g = g.sort_values(["strike", "opt_type"], kind="mergesort")  # "C" sorts before "P"
+    return g.drop_duplicates("strike", keep="first")
 
-    Uses OTM options only (puts below forward, calls above) already selected upstream.
-    """
-    fits: list[ExpiryFit] = []
+
+def fit_expiries(rows: pd.DataFrame, constrained: bool = True, calendar: bool = True,
+                 min_strikes: int | None = None, **fit_kwargs) -> list[ExpiryFit]:
+    """rows: OTM DataFrame with expiry, T, forward, strike, iv, opt_type and (optionally) vega."""
+    min_strikes = config.MIN_STRIKES_FOR_SVI if min_strikes is None else min_strikes
+    groups = []
     for expiry, g in rows.groupby("expiry", sort=True):
-        g = g[np.isfinite(g["iv"]) & (g["iv"] > 0)]
-        if len(g) == 0:
-            continue
-        # one point per strike: at the money a call and a put can both survive the OTM filter
-        g = g.sort_values("strike").drop_duplicates("strike", keep="first")
-        T = float(g["T"].iloc[0])
+        g = one_point_per_strike(g[np.isfinite(g["iv"]) & (g["iv"] > 0)])
+        if len(g):
+            groups.append((float(g["T"].iloc[0]), expiry, g))
+    groups.sort(key=lambda x: x[0])
+
+    fits: list[ExpiryFit] = []
+    prev: ExpiryFit | None = None
+    for T, expiry, g in groups:
         F = float(g["forward"].iloc[0])
         k = np.log(g["strike"].to_numpy() / F)
         iv = g["iv"].to_numpy()
         vega = g["vega"].to_numpy() if "vega" in g else None
-        order = np.argsort(k)
-        k, iv = k[order], iv[order]
-        if vega is not None:
-            vega = vega[order]
-        params = None
-        pchip = None
+        params, status = None, "too_few_points"
         if len(g) >= min_strikes:
-            params = fit_svi(k, iv, T, vega=vega)
+            floor = None
+            if constrained and calendar and prev is not None:
+                floor = (prev.params, float(prev.ks.min()), float(prev.ks.max()))
+            params = fit_svi(k, iv, T, vega=vega, constrained=constrained,
+                             calendar_floor=floor, **fit_kwargs)
+            status = params.status
             if not params.converged:
                 params = None
-        if len(g) >= 3:
-            w = iv * iv * T
-            pchip = PchipInterpolator(k, w, extrapolate=False)
-        fits.append(
-            ExpiryFit(
-                expiry=expiry, T=T, forward=F, params=params, ks=k,
-                ivs=iv, vegas=vega if vega is not None else np.ones_like(iv),
-                pchip=pchip,
-            )
-        )
+        pchip = PchipInterpolator(k, iv * iv * T, extrapolate=False) if len(g) >= 3 else None
+        fit = ExpiryFit(expiry=expiry, T=T, forward=F, params=params, ks=k, ivs=iv,
+                        vegas=vega if vega is not None else np.ones_like(iv), pchip=pchip,
+                        status=status)
+        fits.append(fit)
+        if params is not None:
+            prev = fit
     return fits
 
 
 class Surface:
-    """Interpolates per-expiry total variance linearly in T at fixed log-moneyness k."""
+    """Linear-in-T interpolation of per-expiry total variance at fixed k, no extrapolation."""
 
     def __init__(self, fits: list[ExpiryFit]):
-        self.fits = [f for f in fits if f.params is not None]
-        self.fits.sort(key=lambda f: f.T)
+        self.fits = sorted([f for f in fits if f.params is not None], key=lambda f: f.T)
         self._Ts = np.array([f.T for f in self.fits])
+        self._klo = np.array([f.ks.min() for f in self.fits])
+        self._khi = np.array([f.ks.max() for f in self.fits])
 
     @property
     def expiries(self) -> list[ExpiryFit]:
         return self.fits
 
-    def total_variance(self, k, T):
-        """Linear-in-T interpolation of w at fixed k, within observed range only."""
-        k = np.atleast_1d(np.asarray(k, dtype=float))
-        T = np.atleast_1d(np.asarray(T, dtype=float))
-        shape = np.broadcast_shapes(k.shape, T.shape)
-        if len(self.fits) == 0:
-            return np.full(shape, np.nan)
-        k, T = np.broadcast_arrays(k, T)
-        k_flat = k.ravel()
-        T_flat = T.ravel()
-        # w per expiry at each point: (nk, nT_expiries)
-        w_stack = np.stack([f.params.total_variance(k_flat) for f in self.fits], axis=1)
+    def k_domain(self, T):
+        """(k_lo, k_hi) supported at maturity T, NaN where T is outside the fitted expiries."""
+        T = np.asarray(T, dtype=float)
+        lo, hi = np.full(T.shape, np.nan), np.full(T.shape, np.nan)
+        if not self.fits:
+            return lo, hi
         ts = self._Ts
-        out = np.full(k_flat.shape, np.nan)
-        for i in range(k_flat.size):
-            tt = T_flat[i]
-            w_vals = w_stack[i]
-            valid = np.isfinite(w_vals) & np.isfinite(ts)
-            if not valid.any():
-                continue
-            tv = ts[valid]
-            wv = w_vals[valid]
-            if tt < tv[0] or tt > tv[-1]:
-                continue  # no extrapolation in T
-            if len(tv) == 1:
-                if np.isclose(tt, tv[0]):
-                    out[i] = wv[0]
-                continue
-            out[i] = np.interp(tt, tv, wv)
-        return out.reshape(shape)
+        j = np.clip(np.searchsorted(ts, T, side="left"), 0, len(ts) - 1)
+        exact = np.isclose(ts[j], T, rtol=0, atol=1e-12)
+        inside = (T > ts[0]) & (T < ts[-1])
+        i_lo = np.clip(j - 1, 0, len(ts) - 1)
+        between = inside & ~exact
+        lo = np.where(exact, self._klo[j], lo)
+        hi = np.where(exact, self._khi[j], hi)
+        lo = np.where(between, np.maximum(self._klo[i_lo], self._klo[j]), lo)
+        hi = np.where(between, np.minimum(self._khi[i_lo], self._khi[j]), hi)
+        return lo, hi
+
+    def total_variance(self, k, T):
+        k = np.asarray(k, dtype=float)
+        T = np.asarray(T, dtype=float)
+        k, T = np.broadcast_arrays(np.atleast_1d(k), np.atleast_1d(T))
+        out = np.full(k.shape, np.nan)
+        if not self.fits:
+            return out
+        ts = self._Ts
+        k_lo, k_hi = self.k_domain(T)
+        ok = np.isfinite(k_lo) & (k >= k_lo - 1e-12) & (k <= k_hi + 1e-12)
+        if not ok.any():
+            return out
+        kk, tt = k[ok], T[ok]
+        j = np.clip(np.searchsorted(ts, tt, side="left"), 0, len(ts) - 1)
+        exact = np.isclose(ts[j], tt, rtol=0, atol=1e-12)
+        i0 = np.where(exact, j, np.clip(j - 1, 0, len(ts) - 1))
+        i1 = j
+        w_all = np.stack([f.params.total_variance(kk) for f in self.fits])  # (n_exp, n_pts)
+        cols = np.arange(kk.size)
+        w0, w1 = w_all[i0, cols], w_all[i1, cols]
+        span = ts[i1] - ts[i0]
+        frac = np.where(span > 0, (tt - ts[i0]) / np.where(span > 0, span, 1.0), 0.0)
+        out[ok] = w0 + frac * (w1 - w0)
+        return out
 
     def iv(self, k, T):
         w = self.total_variance(k, T)
-        return iv_from_total_variance(w, np.asarray(T, dtype=float))
-
-    def k_range(self, T: float) -> tuple[float, float] | None:
-        """Interpolated k domain for a given T from bracketing expiries."""
-        lower = [f for f in self.fits if f.T <= T]
-        upper = [f for f in self.fits if f.T >= T]
-        if not lower or not upper:
-            return None
-        lo_f, hi_f = lower[-1], upper[0]
-        return (max(lo_f.ks.min(), hi_f.ks.min()), min(lo_f.ks.max(), hi_f.ks.max()))
+        return iv_from_total_variance(w, np.broadcast_to(np.asarray(T, dtype=float), w.shape))

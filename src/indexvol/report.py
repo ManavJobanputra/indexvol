@@ -1,208 +1,260 @@
-"""Report generation: deterministic regeneration of results/ and docs/figures/ from raw data."""
+"""Report: deterministic regeneration of results/ and docs/figures/ from cached raw data.
+
+Everything written here is computed from ``data/raw/`` by the code in this package. The README
+results block is generated from the same ``metrics.json`` that is written to ``results/``.
+"""
 
 from __future__ import annotations
 
 import json
+import os
 import platform
 from pathlib import Path
 
 import numpy as np
 
 from . import config
-from .metrics import run_all
+from .metrics import clean_floats, contract_greeks_table, run_all
+
+MODEL_DESCRIPTION = (
+    "constrained raw SVI per expiry (Lee bound, butterfly and calendar penalties), "
+    "total variance linear in T, no extrapolation"
+)
 
 
-def _jsonable(obj):
-    if isinstance(obj, dict):
-        return {k: _jsonable(v) for k, v in obj.items()}
-    if isinstance(obj, (list, tuple)):
-        return [_jsonable(v) for v in obj]
-    if isinstance(obj, (np.floating,)):
-        return float(obj)
-    if isinstance(obj, (np.integer,)):
-        return int(obj)
-    if isinstance(obj, float):
-        return obj if np.isfinite(obj) else None
-    return obj
+def _med(vals):
+    vals = [v for v in vals if v is not None]
+    return float(np.median(vals)) if vals else None
 
 
-def _summary_markdown(metrics: dict) -> str:
-    lines = ["# IndexVol results summary", ""]
-    snaps = metrics["snapshots"]
-    lines.append(f"Python {metrics['python']}, rate {metrics['rate']}.")
-    lines.append("")
-    lines.append("| date | symbol | rows | after | converged | SVI med rel | SVI p90 rel "
-                 "| SVI med rel >=20pt | holdout | PCHIP holdout | butterfly | calendar "
-                 "| 30d ATM IV | VIX |")
-    lines.append("|---|---|---|---|---|---|---|---|---|---|---|---|---|---|")
-
-    def fmt(x, pct=False):
-        if x is None:
-            return "-"
-        return f"{x * 100:.2f}%" if pct else f"{x:.3f}"
-
-    for s in snaps:
-        lines.append(
-            "| {date} | {symbol} | {n_rows} | {n_after_filters} | {n_iv_converged} "
-            "| {svi} | {p90} | {ge20} | {hold} | {pchip} | {bf} | {cal} | {atm} | {vix} |".format(
-                date=s["date"], symbol=s["symbol"], n_rows=s["n_rows"],
-                n_after_filters=s["n_after_filters"], n_iv_converged=s["n_iv_converged"],
-                svi=fmt(s["svi_median_abs_rel_error"]), p90=fmt(s["svi_p90_abs_rel_error"]),
-                ge20=fmt(s.get("svi_median_abs_rel_error_ge20pts")),
-                hold=fmt(s["holdout_median_abs_rel_error"]),
-                pchip=fmt(s["pchip_holdout_median_abs_rel_error"]),
-                bf=s["butterfly_violations"], cal=s["calendar_violations"],
-                atm=fmt(s["atm_iv_30d"], pct=True), vix=fmt(s["india_vix"]),
-            )
-        )
-    lines.append("")
-    return "\n".join(lines)
+def _pooled(extras_list, symbol: str, key: str) -> dict:
+    """Pool per-point errors over every snapshot of ``symbol``."""
+    out = {}
+    for e in extras_list:
+        if e["snapshot"].symbol != symbol:
+            continue
+        errs = {"svi": e["fit_errors"]} if key == "fit_errors" else e[key]
+        for model, d in errs.items():
+            acc = out.setdefault(model, {"rel": [], "pts": [], "volpts": []})
+            for m in acc:
+                acc[m].append(d[m])
+    res = {}
+    for model, acc in out.items():
+        rel, pts, vp = (np.concatenate(acc[m]) if acc[m] else np.array([])
+                        for m in ("rel", "pts", "volpts"))
+        res[model] = {
+            "n": int(rel.size),
+            "median_rel": float(np.median(rel)) if rel.size else None,
+            "p90_rel": float(np.percentile(rel, 90)) if rel.size else None,
+            "median_pts": float(np.median(pts)) if pts.size else None,
+            "median_volpts": float(np.median(vp)) if vp.size else None,
+        }
+    return res
 
 
-def _overall_stats(metrics: dict) -> dict:
-    snaps = metrics["snapshots"]
+def summarise(metrics: dict, extras_list) -> dict:
     per_symbol = {}
     for sym in config.SYMBOLS:
-        s = [x for x in snaps if x["symbol"] == sym and x["n_iv_converged"] > 0]
+        s = [x for x in metrics["snapshots"] if x["symbol"] == sym]
         if not s:
             per_symbol[sym] = None
             continue
-
-        def med(key, items=s):
-            vals = [x[key] for x in items if x[key] is not None]
-            return float(np.median(vals)) if vals else None
-
         conv = [x["n_iv_converged"] for x in s]
+        otm = [x["n_iv_converged_otm"] for x in s]
+        fits = [x["fits"] for x in s]
         per_symbol[sym] = {
             "sessions": len(s),
-            "converged_min": int(min(conv)),
-            "converged_median": int(np.median(conv)),
+            "first_date": min(x["date"] for x in s),
+            "last_date": max(x["date"] for x in s),
+            "rows_median": int(np.median([x["n_rows"] for x in s])),
+            "converged_min": int(min(conv)), "converged_median": int(np.median(conv)),
             "converged_max": int(max(conv)),
-            "svi_med": med("svi_median_abs_rel_error"),
-            "svi_p90": med("svi_p90_abs_rel_error"),
-            "holdout": med("holdout_median_abs_rel_error"),
-            "pchip": med("pchip_holdout_median_abs_rel_error"),
-            "butterfly": int(sum(x["butterfly_violations"] for x in s)),
-            "calendar": int(sum(x["calendar_violations"] for x in s)),
+            "converged_otm_min": int(min(otm)), "converged_otm_median": int(np.median(otm)),
+            "converged_otm_max": int(max(otm)),
+            "expiries": int(sum(f["n_expiries"] for f in fits)),
+            "expiries_fitted": int(sum(f["n_fitted"] for f in fits)),
+            "expiries_too_few_points": int(sum(f["not_fitted"].get("too_few_points", 0)
+                                               for f in fits)),
+            "fits_on_bound": int(sum(f["n_on_bound"] for f in fits)),
+            "fits_lee_breach": int(sum(f["n_lee_breach"] for f in fits)),
+            "fit_error_pooled": _pooled(extras_list, sym, "fit_errors").get("svi"),
+            "holdout_pooled": _pooled(extras_list, sym, "holdout_errors"),
+            "butterfly_violations": int(sum(x["butterfly_violations"] for x in s)),
+            "calendar_violations": int(sum(x["calendar_violations"] for x in s)),
+            "sessions_with_butterfly": int(sum(x["butterfly_violations"] > 0 for x in s)),
+            "sessions_with_calendar": int(sum(x["calendar_violations"] > 0 for x in s)),
+            "futures_gap_bp_median": _med([x["futures_gap_bp_median"] for x in s]),
+            "atm_iv_30d_missing": [x["date"] for x in s if x["atm_iv_30d"] is None],
         }
     return per_symbol
 
 
-def _results_block(metrics: dict) -> str:
-    stats = _overall_stats(metrics)
-    dates = sorted({s["date"] for s in metrics["snapshots"]})
+def _pct(x, nd=2) -> str:
+    return "-" if x is None else f"{x * 100:.{nd}f}%"
+
+
+def _num(x, nd=2) -> str:
+    return "-" if x is None else f"{x:.{nd}f}"
+
+
+def results_block(metrics: dict) -> str:
+    st = metrics["summary"]
     lines = []
-    lines.append(f"Sessions covered: {len(dates)} on each symbol "
-                 f"({dates[0]} to {dates[-1]}).")
+    dates = sorted({s["date"] for s in metrics["snapshots"]})
+    lines.append(f"Sessions: {len(dates)} trading days, {dates[0]} to {dates[-1]}, both symbols. "
+                 f"Model: {MODEL_DESCRIPTION}.")
     lines.append("")
-    lines.append("| symbol | sessions | converged (min/median/max) | SVI median rel | "
-                 "SVI p90 rel | holdout median rel | PCHIP holdout | butterfly | calendar |")
-    lines.append("|---|---|---|---|---|---|---|---|---|")
-    for sym in config.SYMBOLS:
-        st = stats[sym]
-        if st is None:
-            continue
-        lines.append(
-            f"| {sym} | {st['sessions']} | {st['converged_min']}/"
-            f"{st['converged_median']}/{st['converged_max']} | "
-            f"{_pct(st['svi_med'])} | {_pct(st['svi_p90'])} | {_pct(st['holdout'])} | "
-            f"{_pct(st['pchip'])} | {st['butterfly']} | {st['calendar']} |"
-        )
+    lines.append("| | NIFTY | BANKNIFTY |")
+    lines.append("|---|---|---|")
+    syms = [s for s in config.SYMBOLS if st.get(s)]
+
+    def row(label, fn):
+        lines.append(f"| {label} | " + " | ".join(fn(st[s]) for s in syms) + " |")
+
+    row("option rows per session (median)", lambda x: str(x["rows_median"]))
+    row("IVs solved per session, min / median / max",
+        lambda x: f"{x['converged_min']} / {x['converged_median']} / {x['converged_max']}")
+    row("of which OTM and fitted, median", lambda x: str(x["converged_otm_median"]))
+    row("expiries fitted / seen (fewer than "
+        f"{config.MIN_STRIKES_FOR_SVI} strikes: not fitted)",
+        lambda x: f"{x['expiries_fitted']} / {x['expiries']}")
+    row("SVI fit error vs close, median (in sample)",
+        lambda x: f"{_pct(x['fit_error_pooled']['median_rel'])}, "
+                  f"{_num(x['fit_error_pooled']['median_pts'])} pts, "
+                  f"{_num(x['fit_error_pooled']['median_volpts'], 3)} vol pts")
+    for model, label in (("svi", "SVI"), ("pchip", "PCHIP")):
+        row(f"{label} held-out strikes, median",
+            lambda x, m=model: (
+                f"{_pct(x['holdout_pooled'][m]['median_rel'])}, "
+                f"{_num(x['holdout_pooled'][m]['median_pts'])} pts, "
+                f"{_num(x['holdout_pooled'][m]['median_volpts'], 3)} vol pts "
+                f"(n={x['holdout_pooled'][m]['n']})") if m in x["holdout_pooled"] else "-")
+    row("butterfly violations (grid points, all sessions)",
+        lambda x: f"{x['butterfly_violations']} ({x['sessions_with_butterfly']} sessions)")
+    row("calendar violations (grid points, all sessions)",
+        lambda x: f"{x['calendar_violations']} ({x['sessions_with_calendar']} sessions)")
+    row("fits ending on a parameter bound", lambda x: str(x["fits_on_bound"]))
+    row("futures vs parity forward, median gap",
+        lambda x: f"{_num(x['futures_gap_bp_median'], 1)} bp")
     lines.append("")
-    lines.append("All values are medians across the covered sessions and are regenerated by "
-                 "`indexvol report` from `results/metrics.json`. Repricing errors are against "
-                 "the close price, not a mid (the bhavcopy has no bid/ask).")
+    lines.append("Errors are medians over all points pooled across sessions, measured against the "
+                 "exchange close price (the data has no bid/ask, so there is no mid). Held-out: "
+                 "every fourth strike of each expiry is removed, the smiles are refitted on the "
+                 "rest, and both models are scored on the same held-out strikes.")
     sens = metrics.get("rate_sensitivity") or {}
-    if sens:
+    if any(v.get("n") for v in sens.values()):
         lines.append("")
-        lines.append("Rate sensitivity of 30-day ATM implied vol (rate is an assumption; "
-                     "+/-100 bp), median over sampled sessions:")
+        lines.append("Rate sensitivity of 30-day ATM implied vol to the assumed rate (+/-100 bp), "
+                     "median over the sampled sessions:")
         lines.append("")
-        lines.append("| symbol | base | -100 bp (volpts) | +100 bp (volpts) |")
-        lines.append("|---|---|---|---|")
+        lines.append("| symbol | sessions | base | -100 bp | +100 bp |")
+        lines.append("|---|---|---|---|---|")
         for sym in config.SYMBOLS:
-            st = sens.get(sym) or {}
-            if not st:
+            v = sens.get(sym) or {}
+            if not v.get("n"):
                 continue
-            lines.append(
-                f"| {sym} | {_pct(st.get('atm_iv_30d_base'))} | "
-                f"{st.get('shift_volpts_minus_100bp', 0.0):+.3f} | "
-                f"{st.get('shift_volpts_plus_100bp', 0.0):+.3f} |"
-            )
+            lines.append(f"| {sym} | {v['n']} | {_pct(v['atm_iv_30d_base'])} | "
+                         f"{v['shift_volpts_minus_100bp']:+.3f} vol pts | "
+                         f"{v['shift_volpts_plus_100bp']:+.3f} vol pts |")
     return "\n".join(lines)
 
 
-def _pct(x) -> str:
-    return "-" if x is None else f"{x * 100:.2f}%"
+def summary_markdown(metrics: dict) -> str:
+    lines = ["# IndexVol results by session", "",
+             f"Generated by `indexvol report`. Python {metrics['python']}. "
+             f"Window {metrics['window']['start']} to {metrics['window']['end']}.", "",
+             "| date | symbol | rate | rows | solved | OTM | expiries fitted | fit med rel | "
+             "fit med volpts | holdout SVI | holdout PCHIP | butterfly | calendar | "
+             "30d ATM IV | India VIX |",
+             "|" + "---|" * 15]
+    for s in metrics["snapshots"]:
+        h = s["holdout"]
+        lines.append(
+            f"| {s['date']} | {s['symbol']} | {_pct(s['rate'])} | {s['n_rows']} | "
+            f"{s['n_iv_converged']} | {s['n_iv_converged_otm']} | "
+            f"{s['fits']['n_fitted']}/{s['fits']['n_expiries']} | "
+            f"{_pct(s['fit_error']['median_rel'])} | {_num(s['fit_error']['median_volpts'], 3)} | "
+            f"{_pct((h.get('svi') or {}).get('median_rel'))} | "
+            f"{_pct((h.get('pchip') or {}).get('median_rel'))} | "
+            f"{s['butterfly_violations']} | {s['calendar_violations']} | "
+            f"{_pct(s['atm_iv_30d'])} | {_num(s['india_vix'])} |")
+    if metrics["failures"]:
+        lines += ["", "## Failures", ""]
+        lines += [f"- {f['date']} {f['symbol']}: {f['stage']}: {f['error']}"
+                  for f in metrics["failures"]]
+    lines.append("")
+    return "\n".join(lines)
 
 
-def _inject_readme(readme_path: Path, block: str) -> None:
+def inject_readme(readme_path: Path, block: str) -> None:
     begin, end = "<!-- BEGIN RESULTS -->", "<!-- END RESULTS -->"
-    if not readme_path.is_file():
-        return
     text = readme_path.read_text()
     if begin not in text or end not in text:
-        return
-    pre = text.split(begin)[0]
-    post = text.split(end)[1]
+        raise ValueError(f"{readme_path} has no results markers")
+    pre, rest = text.split(begin, 1)
+    post = rest.split(end, 1)[1]
     readme_path.write_text(f"{pre}{begin}\n{block}\n{end}{post}")
 
 
-def generate_report(raw_dir: Path, results_dir: Path, figs_dir: Path) -> dict:
+def sensitivity_dates(dates: list[str]) -> list[str]:
+    if len(dates) <= 3:
+        return dates
+    return [dates[0], dates[len(dates) // 2], dates[-1]]
+
+
+def generate_report(raw_dir: Path, results_dir: Path, figs_dir: Path,
+                    start: str | None = None, end: str | None = None,
+                    processes: int | None = None, figures: bool = True) -> dict:
+    start = start or config.REPORT_START
+    end = end or config.REPORT_END
+    processes = processes or max(1, min(8, os.cpu_count() or 1))
     results_dir.mkdir(parents=True, exist_ok=True)
-    figs_dir.mkdir(parents=True, exist_ok=True)
 
-    data, extras_list = run_all(raw_dir)
-    # attach metrics to extras by (date, symbol) for the plots
-    metrics_by_key = {(s["date"], s["symbol"]): s for s in data["snapshots"]}
+    data, extras_list = run_all(raw_dir, start, end, processes=processes)
+    if not data["snapshots"]:
+        raise RuntimeError(f"no snapshots in {raw_dir} for {start}..{end}")
     for e in extras_list:
-        key = (e["snapshot"].date, e["snapshot"].symbol)
-        if key in metrics_by_key:
-            e["metrics"] = metrics_by_key[key]
+        e["metrics"] = next(s for s in data["snapshots"]
+                            if (s["date"], s["symbol"]) == (e["snapshot"].date,
+                                                            e["snapshot"].symbol))
 
+    from .sensitivity import rate_sensitivity
+    dates = sorted({s["date"] for s in data["snapshots"]})
+    picks = sensitivity_dates(dates)
     metrics = {
-        "python": platform.python_version(),
         "generated_by": "indexvol report",
-        "rate": config.RATE,
+        "python": platform.python_version(),
+        "window": {"start": start, "end": end},
+        "model": MODEL_DESCRIPTION,
+        "min_strikes_for_svi": config.MIN_STRIKES_FOR_SVI,
+        "rate_schedule": [{"from": d, "rate": r, "source": src}
+                          for d, r, src in config.RATE_SCHEDULE],
         "snapshots": data["snapshots"],
+        "failures": data["failures"],
+        "rate_sensitivity": {sym: rate_sensitivity(raw_dir, picks, sym)
+                             for sym in config.SYMBOLS},
     }
-    metrics = _jsonable(metrics)
-    (results_dir / "metrics.json").write_text(json.dumps(metrics, indent=2, allow_nan=False) + "\n")
-    (results_dir / "SUMMARY.md").write_text(_summary_markdown(metrics))
+    metrics["summary"] = summarise(metrics, extras_list)
+    metrics = clean_floats(metrics)
+    (results_dir / "metrics.json").write_text(
+        json.dumps(metrics, indent=1, allow_nan=False) + "\n")
+    (results_dir / "SUMMARY.md").write_text(summary_markdown(metrics))
 
-    # rate sensitivity on a few spread-out sessions (assumption, not observed)
-    try:
-        from .sensitivity import rate_sensitivity
-        dates = sorted({s["date"] for s in metrics["snapshots"]})
-        if len(dates) > 5:
-            picks = [dates[0], dates[len(dates) // 2], dates[-1]]
-        else:
-            picks = dates
-        sens = {sym: rate_sensitivity(raw_dir, picks, sym) for sym in config.SYMBOLS}
-        metrics["rate_sensitivity"] = _jsonable(sens)
-        (results_dir / "metrics.json").write_text(
-            json.dumps(metrics, indent=2, allow_nan=False) + "\n"
-        )
-    except (OSError, ValueError, KeyError):
-        pass
-
-    readme = results_dir.parent / "README.md"
-    _inject_readme(readme, _results_block(metrics))
-
-    _write_figures(extras_list, figs_dir)
-    return metrics
-
-
-def _write_figures(extras_list, figs_dir: Path) -> None:
-    from . import plots
-
-    for path in figs_dir.glob("*.png"):
+    # per-contract Greeks for the latest session of each symbol
+    for path in results_dir.glob("greeks_*.csv"):
         path.unlink()
-    for symbol in config.SYMBOLS:
-        slug = symbol.lower()
-        plots.plot_surface_3d(extras_list, symbol, figs_dir / f"surface_3d_{slug}.png")
-        plots.plot_smiles(extras_list, symbol, figs_dir / f"smiles_{slug}.png")
-        plots.plot_atm_term(extras_list, symbol, figs_dir / f"atm_term_{slug}.png")
-        plots.plot_greek_heatmaps(extras_list, symbol, figs_dir / f"greeks_{slug}")
-        plots.plot_error_by_moneyness(extras_list, symbol, figs_dir / f"error_moneyness_{slug}.png")
-    plots.plot_iv_history(extras_list, figs_dir / "iv_vs_vix.png")
+    for sym in config.SYMBOLS:
+        latest = [e for e in extras_list if e["snapshot"].symbol == sym]
+        if latest:
+            e = max(latest, key=lambda x: x["snapshot"].date)
+            contract_greeks_table(e).to_csv(
+                results_dir / f"greeks_{sym.lower()}_{e['snapshot'].date}.csv",
+                index=False, float_format="%.6g")
+
+    inject_readme(results_dir.parent / "README.md", results_block(metrics))
+    if figures:
+        from .plots import write_figures
+        write_figures(extras_list, metrics, figs_dir)
+    if metrics["failures"]:
+        print(f"WARNING: {len(metrics['failures'])} snapshot failures recorded in metrics.json")
+    return metrics

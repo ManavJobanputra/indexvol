@@ -1,14 +1,18 @@
-"""Metric pipeline for one snapshot: clean -> forwards -> OTM -> SVI -> diagnostics.
+"""Metric pipeline for one snapshot: clean -> forwards -> OTM -> smiles -> diagnostics.
 
-All numbers reported come from this module running on raw bhavcopy files. No number is
-typed by hand. Errors reported separately:
-  - solver round trip: invert IV then reprice (near zero by construction)
-  - surface repricing: fitted-surface price vs observed close
+All numbers reported come from this module running on raw bhavcopy files. Errors are kept apart:
+  - solver round trip: invert the close to an IV, reprice (near zero by construction);
+  - fit error: price from the fitted smile at each observed OTM strike vs the observed close;
+  - holdout error: strikes left out of the fit, priced from smiles fitted without them.
+There is no bid/ask in the data, so every error is against the close price, never a mid.
 """
 
 from __future__ import annotations
 
+import datetime as dt
+import logging
 import math
+import traceback
 from pathlib import Path
 
 import numpy as np
@@ -17,109 +21,130 @@ import pandas as pd
 from . import config
 from .arbitrage import butterfly_violations, calendar_violations
 from .clean import build_snapshot
-from .data import read_bhavcopy, read_vix, vix_path
-from .pricing import black76_greeks, black76_price
+from .data import bhavcopy_path, read_bhavcopy, read_vix, vix_path
+from .greeks import contract_greeks
+from .pricing import black76_greeks_arr, black76_price
 from .surface import Surface, fit_expiries
 
+logger = logging.getLogger(__name__)
 
-def _vega_column(rows: pd.DataFrame) -> np.ndarray:
-    out = np.empty(len(rows))
-    for i, row in enumerate(rows.itertuples(index=False)):
-        out[i] = black76_greeks(
-            float(row.forward), float(row.strike), float(row.T), config.RATE,
-            float(row.iv), row.opt_type,
-        )["vega"]
-    return out
+MONEYNESS_BUCKETS = (("atm", 0.0, 0.02), ("near", 0.02, 0.05), ("mid", 0.05, 0.10),
+                     ("far", 0.10, np.inf))
+HOLDOUT_EVERY = 4  # hold out every fourth strike (indices 3, 7, 11, ...) of each expiry
+
+
+def vega_column(rows: pd.DataFrame, rate: float) -> np.ndarray:
+    return black76_greeks_arr(rows["forward"], rows["strike"], rows["T"], rate, rows["iv"],
+                              (rows["opt_type"] == "C").to_numpy())["vega"]
 
 
 def select_otm(rows: pd.DataFrame) -> pd.DataFrame:
     """OTM options only: puts at or below forward, calls at or above forward."""
-    otm = rows[
+    return rows[
         ((rows["opt_type"] == "P") & (rows["strike"] <= rows["forward"]))
         | ((rows["opt_type"] == "C") & (rows["strike"] >= rows["forward"]))
     ].copy()
-    return otm
 
 
-def _surface_price_error(fit, rows: pd.DataFrame) -> np.ndarray:
-    """Abs price error of fitted surface vs observed close, per option in ``fit``'s expiry."""
-    if fit.params is None:
-        return np.array([])
-    k = np.log(rows["strike"].to_numpy() / rows["forward"].to_numpy())
-    w = fit.params.total_variance(k)
-    iv_fit = np.sqrt(np.maximum(w, 0.0) / fit.T)
-    errs = []
-    for iv_f, row in zip(iv_fit, rows.itertuples(index=False), strict=False):
-        if not np.isfinite(iv_f) or iv_f <= 0:
-            errs.append(np.nan)
+def _price(rows: pd.DataFrame, iv, rate: float) -> np.ndarray:
+    iv = np.asarray(iv, dtype=float)
+    good = np.isfinite(iv) & (iv > 0)
+    F, K, T = (rows[c].to_numpy(dtype=float) for c in ("forward", "strike", "T"))
+    sig = np.where(good, iv, np.nan)
+    call = black76_price(F, K, T, rate, sig, "C")
+    put = black76_price(F, K, T, rate, sig, "P")
+    return np.where((rows["opt_type"] == "C").to_numpy(), call, put)
+
+
+def _errors(rows: pd.DataFrame, iv_model, rate: float) -> dict:
+    """Per-row errors of a model IV against the observed close and the observed IV."""
+    p = _price(rows, iv_model, rate)
+    close = rows["close"].to_numpy(dtype=float)
+    pts = np.abs(p - close)
+    return {
+        "pts": pts,
+        "rel": pts / close,
+        "volpts": np.abs(np.asarray(iv_model, dtype=float) - rows["iv"].to_numpy()) * 100.0,
+        "k": np.log(rows["strike"].to_numpy() / rows["forward"].to_numpy()),
+        "close": close,
+        "T": rows["T"].to_numpy(dtype=float),
+    }
+
+
+def slice_iv(fit, k, model: str = "svi") -> np.ndarray:
+    k = np.asarray(k, dtype=float)
+    if model == "svi":
+        if fit.params is None:
+            return np.full(k.shape, np.nan)
+        w = fit.params.total_variance(k)
+    elif model == "pchip":
+        if fit.pchip is None:
+            return np.full(k.shape, np.nan)
+        w = fit.pchip(k)
+    else:
+        raise ValueError(model)
+    with np.errstate(invalid="ignore"):
+        return np.sqrt(np.maximum(w, 0.0) / fit.T)
+
+
+def fit_errors(fits, otm: pd.DataFrame, rate: float) -> dict:
+    """In-sample errors of the fitted SVI slices at every observed OTM strike of fitted expiries."""
+    parts = []
+    for fit in fits:
+        if fit.params is None:
             continue
-        p = black76_price(float(row.forward), float(row.strike), float(row.T),
-                          config.RATE, float(iv_f), row.opt_type)
-        errs.append(abs(p - float(row.close)))
-    return np.array(errs)
+        g = otm[otm["expiry"] == fit.expiry]
+        k = np.log(g["strike"].to_numpy() / g["forward"].to_numpy())
+        parts.append(_errors(g, slice_iv(fit, k, "svi"), rate))
+    return _concat(parts)
 
 
-def _holdout_errors(otm: pd.DataFrame, seed: int = 12345) -> tuple[float, float]:
-    """Leave out every fourth strike per expiry; return (svi_med_rel, pchip_med_rel)."""
-    svi_errs: list[float] = []
-    pchip_errs: list[float] = []
+def _concat(parts):
+    keys = ("pts", "rel", "volpts", "k", "close", "T")
+    if not parts:
+        return {k: np.array([]) for k in keys}
+    return {k: np.concatenate([p[k] for p in parts]) for k in keys}
+
+
+def holdout_errors(otm: pd.DataFrame, rate: float, constrained: bool = True,
+                   models=("svi", "pchip"), **fit_kwargs) -> dict:
+    """Leave out every fourth strike of each expiry, refit every model on the rest, and score the
+    held-out strikes. Only points that every model can price are kept, so all models are scored
+    on exactly the same set."""
+    otm = otm[np.isfinite(otm["iv"]) & (otm["iv"] > 0)]
+    train_parts, test_parts = [], []
     for _, g in otm.groupby("expiry", sort=True):
-        g = g[np.isfinite(g["iv"]) & (g["iv"] > 0)].copy()
-        if len(g) < config.MIN_STRIKES_FOR_SVI + 2:
-            continue
-        g = g.sort_values("strike").reset_index(drop=True)
+        g = g.sort_values(["strike", "opt_type"], kind="mergesort")
+        g = g.drop_duplicates("strike", keep="first").reset_index(drop=True)
         held = np.zeros(len(g), dtype=bool)
-        held[3::4] = True
-        train, test = g[~held], g[held]
-        if len(test) == 0 or len(train) < config.MIN_STRIKES_FOR_SVI:
+        held[HOLDOUT_EVERY - 1::HOLDOUT_EVERY] = True
+        train_parts.append(g[~held])
+        test_parts.append(g[held])
+    if not train_parts:
+        return {m: _concat([]) for m in models}
+    train = pd.concat(train_parts)
+    test = pd.concat(test_parts)
+    fits = {f.expiry: f for f in fit_expiries(train, constrained=constrained, **fit_kwargs)}
+    per_model = {m: [] for m in models}
+    for expiry, g in test.groupby("expiry", sort=True):
+        fit = fits.get(expiry)
+        if fit is None or fit.params is None:
+            continue  # only expiries where SVI is fitted, so every model sees the same expiries
+        k = np.log(g["strike"].to_numpy() / g["forward"].to_numpy())
+        ivs = {m: slice_iv(fit, k, m) for m in models}
+        common = np.all([np.isfinite(v) & (v > 0) for v in ivs.values()], axis=0)
+        if not common.any():
             continue
-        T = float(g["T"].iloc[0])
-        F = float(g["forward"].iloc[0])
-        k_tr = np.log(train["strike"].to_numpy() / F)
-        iv_tr = train["iv"].to_numpy()
-        vega_tr = train["vega"].to_numpy()
-        from .svi import fit_svi
-        params = fit_svi(k_tr, iv_tr, T, vega=vega_tr, seed=seed)
-        if params.converged:
-            k_te = np.log(test["strike"].to_numpy() / F)
-            w_te = params.total_variance(k_te)
-            iv_te = np.sqrt(np.maximum(w_te, 0.0) / T)
-        else:
-            iv_te = np.full(len(test), np.nan)
-        # PCHIP baseline on total variance
-        from scipy.interpolate import PchipInterpolator
-        order = np.argsort(k_tr)
-        pchip = PchipInterpolator(k_tr[order], iv_tr[order] ** 2 * T, extrapolate=False)
-        k_te = np.log(test["strike"].to_numpy() / F)
-        w_p = pchip(k_te)
-        iv_p = np.sqrt(np.maximum(w_p, 0.0) / T)
-        for iv_f, iv_b, row in zip(iv_te, iv_p, test.itertuples(index=False), strict=False):
-            obs = float(row.close)
-            if obs <= 0:
-                continue
-            if np.isfinite(iv_f) and iv_f > 0:
-                p = black76_price(float(row.forward), float(row.strike), float(row.T),
-                                  config.RATE, float(iv_f), row.opt_type)
-                svi_errs.append(abs(p - obs) / obs)
-            if np.isfinite(iv_b) and iv_b > 0:
-                p = black76_price(float(row.forward), float(row.strike), float(row.T),
-                                  config.RATE, float(iv_b), row.opt_type)
-                pchip_errs.append(abs(p - obs) / obs)
-    svi_med = float(np.median(svi_errs)) if svi_errs else float("nan")
-    pchip_med = float(np.median(pchip_errs)) if pchip_errs else float("nan")
-    return svi_med, pchip_med
+        for m in models:
+            per_model[m].append(_errors(g[common], ivs[m][common], rate))
+    return {m: _concat(parts) for m, parts in per_model.items()}
 
 
-def _india_vix(raw_dir: Path, date: str) -> float | None:
-    import datetime as dt
-    d = dt.date.fromisoformat(date)
-    path = vix_path(raw_dir, d)
+def india_vix(raw_dir: Path, date: str) -> float | None:
+    path = vix_path(raw_dir, dt.date.fromisoformat(date))
     if not path.is_file():
         return None
-    try:
-        df = read_vix(path)
-    except (OSError, ValueError):
-        return None
+    df = read_vix(path)
     row = df[df["Index Name"].str.strip().str.lower() == "india vix"]
     if row.empty:
         return None
@@ -127,157 +152,192 @@ def _india_vix(raw_dir: Path, date: str) -> float | None:
     return float(val) if np.isfinite(val) else None
 
 
-def snapshot_result(df: pd.DataFrame, symbol: str, date: str, raw_dir: Path):
+def _med(x):
+    x = np.asarray(x, dtype=float)
+    x = x[np.isfinite(x)]
+    return float(np.median(x)) if x.size else None
+
+
+def _pct(x, q):
+    x = np.asarray(x, dtype=float)
+    x = x[np.isfinite(x)]
+    return float(np.percentile(x, q)) if x.size else None
+
+
+def _error_summary(e: dict) -> dict:
+    absk = np.abs(e["k"])
+    out = {
+        "n": int(np.isfinite(e["rel"]).sum()),
+        "median_rel": _med(e["rel"]),
+        "p90_rel": _pct(e["rel"], 90),
+        "median_pts": _med(e["pts"]),
+        "median_volpts": _med(e["volpts"]),
+        "median_rel_close_ge20": _med(e["rel"][e["close"] >= 20.0]) if e["rel"].size else None,
+        "median_rel_by_moneyness": {
+            name: _med(e["rel"][(absk >= lo) & (absk < hi)]) if e["rel"].size else None
+            for name, lo, hi in MONEYNESS_BUCKETS
+        },
+    }
+    return out
+
+
+def _fit_summary(fits) -> dict:
+    fitted = [f for f in fits if f.params is not None]
+    bound_counts: dict[str, int] = {}
+    for f in fitted:
+        for name in f.params.on_bound:
+            bound_counts[name] = bound_counts.get(name, 0) + 1
+    statuses: dict[str, int] = {}
+    for f in fits:
+        if f.params is None:
+            statuses[f.status] = statuses.get(f.status, 0) + 1
+    return {
+        "n_expiries": len(fits),
+        "n_fitted": len(fitted),
+        "not_fitted": dict(sorted(statuses.items())),
+        "n_on_bound": int(sum(1 for f in fitted if f.params.on_bound)),
+        "on_bound_counts": dict(sorted(bound_counts.items())),
+        "max_wing_slope": max((f.params.wing_slope for f in fitted), default=None),
+        "n_lee_breach": int(sum(1 for f in fitted if f.params.wing_slope > 2.0 + 1e-9)),
+    }
+
+
+def snapshot_result(df: pd.DataFrame, symbol: str, date: str, raw_dir: Path,
+                    rate: float | None = None, constrained: bool = True, holdout: bool = True,
+                    **fit_kwargs):
     """Run the full pipeline for one (date, symbol). Returns (metrics, extras)."""
-    snap = build_snapshot(df, symbol, date)
+    snap = build_snapshot(df, symbol, date, rate=rate)
+    rate = snap.rate
     rows = snap.rows
-    n_rows = snap.n_rows
-    n_after = len(rows)
     converged = rows[rows["iv_reason"] == "ok"].copy()
-    n_conv = len(converged)
-
-    solver_err = float(converged["reprice_error"].max()) if n_conv else None
-
     otm = select_otm(converged)
     if len(otm):
-        otm["vega"] = _vega_column(otm)
-    fits = fit_expiries(otm) if len(otm) else []
+        otm["vega"] = vega_column(otm, rate)
+    fits = fit_expiries(otm, constrained=constrained, **fit_kwargs) if len(otm) else []
     surface = Surface(fits)
 
-    # surface repricing error across all fitted options
-    all_rel: list[float] = []
-    all_abs: list[float] = []
-    all_iv_err: list[float] = []
-    rel_ge20: list[float] = []
-    bucket_errs: dict[str, list[float]] = {"atm": [], "near": [], "mid": [], "far": []}
-    for fit in fits:
-        if fit.params is None:
-            continue
-        g = otm[otm["expiry"] == fit.expiry]
-        errs = _surface_price_error(fit, g)
-        obs = g["close"].to_numpy()
-        k_abs = np.abs(np.log(g["strike"].to_numpy() / g["forward"].to_numpy()))
-        for e, o, kk in zip(errs, obs, k_abs, strict=False):
-            if not (np.isfinite(e) and o > 0):
-                continue
-            rel = e / o
-            all_abs.append(e)
-            all_rel.append(rel)
-            if o >= 20.0:
-                rel_ge20.append(rel)
-            if kk < 0.02:
-                bucket_errs["atm"].append(rel)
-            elif kk < 0.05:
-                bucket_errs["near"].append(rel)
-            elif kk < 0.10:
-                bucket_errs["mid"].append(rel)
-            else:
-                bucket_errs["far"].append(rel)
-        k = np.log(g["strike"].to_numpy() / g["forward"].to_numpy())
-        iv_fit = np.sqrt(np.maximum(fit.params.total_variance(k), 0.0) / fit.T)
-        all_iv_err.extend(np.abs(iv_fit - g["iv"].to_numpy()).tolist())
-
-    rel = np.array([r for r in all_rel if np.isfinite(r)])
-    abspts = np.array([a for a in all_abs if np.isfinite(a)])
-    iverr = np.array([x for x in all_iv_err if np.isfinite(x)])
-
-    hold_svi, hold_pchip = _holdout_errors(otm) if len(otm) else (float("nan"), float("nan"))
-
-    butterfly = butterfly_violations(fits)
-    calendar = calendar_violations(fits)
+    fe = fit_errors(fits, otm, rate)
+    ho = holdout_errors(otm, rate, constrained=constrained, **fit_kwargs) if holdout and len(otm) \
+        else {}
 
     atm_iv_30d = None
     if surface.fits:
-        val = surface.iv(0.0, 30.0 / config.DAYS_PER_YEAR)
-        v = float(np.asarray(val).ravel()[0])
-        if np.isfinite(v) and v > 0:
-            atm_iv_30d = v
+        v = float(np.asarray(surface.iv(0.0, 30.0 / config.DAYS_PER_YEAR)).ravel()[0])
+        atm_iv_30d = v if np.isfinite(v) and v > 0 else None
 
-    vix = _india_vix(raw_dir, date)
-
+    gaps = [r["futures_gap_bp"] for r in snap.forward_table if r["futures_gap_bp"] is not None]
     metrics = {
         "date": date,
         "symbol": symbol,
-        "n_rows": int(n_rows),
-        "n_after_filters": int(n_after),
-        "n_iv_converged": int(n_conv),
+        "rate": rate,
+        "n_rows": int(snap.n_rows),
+        "n_after_filters": int(len(rows)),
+        "n_iv_converged": int(len(converged)),
+        "n_iv_converged_otm": int(len(otm)),
         "drop_reasons": dict(sorted(snap.drop_reasons.items())),
-        "solver_roundtrip_max_abs_price_error": _none(solver_err),
-        "svi_median_abs_rel_error": _none(float(np.median(rel)) if rel.size else float("nan")),
-        "svi_p90_abs_rel_error": _none(float(np.percentile(rel, 90)) if rel.size else float("nan")),
-        "svi_median_abs_error_points": _none(
-            float(np.median(abspts)) if abspts.size else float("nan")
-        ),
-        "svi_median_abs_iv_error_volpts": _none(
-            float(np.median(iverr) * 100.0) if iverr.size else float("nan")
-        ),
-        "svi_median_abs_rel_error_ge20pts": _none(
-            float(np.median(rel_ge20)) if rel_ge20 else float("nan")
-        ),
-        "svi_rel_error_by_moneyness": {
-            name: _none(float(np.median(vals)) if vals else float("nan"))
-            for name, vals in bucket_errs.items()
-        },
-        "holdout_median_abs_rel_error": _none(hold_svi),
-        "pchip_holdout_median_abs_rel_error": _none(hold_pchip),
-        "butterfly_violations": int(butterfly),
-        "calendar_violations": int(calendar),
-        "atm_iv_30d": _none(atm_iv_30d) if atm_iv_30d is not None else None,
-        "india_vix": _none(vix) if vix is not None else None,
+        "forwards": snap.forward_table,
+        "futures_gap_bp_median": _med(gaps),
+        "solver_roundtrip_max_abs_price_error":
+            float(converged["reprice_error"].max()) if len(converged) else None,
+        "fits": _fit_summary(fits),
+        "fit_error": _error_summary(fe),
+        "holdout": {m: _error_summary(e) for m, e in ho.items()},
+        "butterfly_violations": int(butterfly_violations(fits)),
+        "calendar_violations": int(calendar_violations(fits)),
+        "atm_iv_30d": atm_iv_30d,
+        "india_vix": india_vix(raw_dir, date),
     }
-    extras = {
-        "snapshot": snap,
-        "otm": otm,
-        "fits": fits,
-        "surface": surface,
-        "rel_errors": rel,
-        "abs_errors": abspts,
-        "iv_errors": iverr,
-    }
-    return metrics, extras
+    extras = {"snapshot": snap, "otm": otm, "fits": fits, "surface": surface,
+              "fit_errors": fe, "holdout_errors": ho}
+    return clean_floats(metrics), extras
 
 
-def _none(x):
-    if x is None:
-        return None
-    try:
-        xf = float(x)
-    except (TypeError, ValueError):
-        return None
-    return xf if math.isfinite(xf) else None
+def clean_floats(obj):
+    """Recursively turn numpy scalars into Python numbers and non-finite floats into None."""
+    if isinstance(obj, dict):
+        return {k: clean_floats(v) for k, v in obj.items()}
+    if isinstance(obj, (list, tuple)):
+        return [clean_floats(v) for v in obj]
+    if isinstance(obj, (np.integer,)):
+        return int(obj)
+    if isinstance(obj, (float, np.floating)):
+        x = float(obj)
+        return x if math.isfinite(x) else None
+    return obj
 
 
-def list_raw_dates(raw_dir: Path) -> list[str]:
+def list_raw_dates(raw_dir: Path, start: str | None = None, end: str | None = None) -> list[str]:
     dates = []
     for p in sorted(raw_dir.glob("BhavCopy_NSE_FO_0_0_0_*_F_0000.csv.zip")):
-        name = p.name
-        parts = name.split("_")
-        ymd = parts[6]
-        dates.append(f"{ymd[:4]}-{ymd[4:6]}-{ymd[6:8]}")
+        ymd = p.name.split("_")[6]
+        d = f"{ymd[:4]}-{ymd[4:6]}-{ymd[6:8]}"
+        if (start is None or d >= start) and (end is None or d <= end):
+            dates.append(d)
     return dates
 
 
-def run_all(raw_dir: Path) -> tuple[dict, list]:
-    """Process every cached raw session for both symbols. Returns (metrics, extras_list)."""
-    dates = list_raw_dates(raw_dir)
-    symbols: list[str] = []
+def contract_greeks_table(extras) -> pd.DataFrame:
+    """Per-contract Greeks for the OTM rows of one snapshot (the rows that are fitted)."""
+    snap = extras["snapshot"]
+    otm = extras["otm"]
+    if otm.empty:
+        return pd.DataFrame()
+    g = contract_greeks(otm, snap.rate)
+    cols = ["expiry", "strike", "opt_type", "close", "volume", "forward", "T", "iv",
+            "delta", "gamma", "vega_per_volpt", "theta_per_day"]
+    return g[cols].sort_values(["expiry", "strike"]).reset_index(drop=True)
+
+
+def process_date(raw_dir: Path, date: str, constrained: bool = True, **fit_kwargs):
+    """All symbols for one date. Returns (snapshots, extras, failures); never raises."""
+    snapshots, extras, failures = [], [], []
+    path = bhavcopy_path(raw_dir, dt.date.fromisoformat(date))
+    try:
+        df = read_bhavcopy(path)
+    except Exception as exc:  # noqa: BLE001 - recorded in the output, not swallowed
+        failures.append({"date": date, "symbol": None, "stage": "read",
+                         "error": f"{type(exc).__name__}: {exc}"})
+        logger.error("failed to read %s: %s", path, exc)
+        return snapshots, extras, failures
     for symbol in config.SYMBOLS:
-        symbols.append(symbol)
-    snapshots = []
-    extras_list = []
-    for date in dates:
-        path = raw_dir / f"BhavCopy_NSE_FO_0_0_0_{date.replace('-', '')}_F_0000.csv.zip"
         try:
-            df = read_bhavcopy(path)
-        except (OSError, ValueError):
+            m, ex = snapshot_result(df, symbol, date, raw_dir, constrained=constrained,
+                                    **fit_kwargs)
+        except Exception as exc:  # noqa: BLE001 - recorded in the output, not swallowed
+            failures.append({"date": date, "symbol": symbol, "stage": "snapshot",
+                             "error": f"{type(exc).__name__}: {exc}",
+                             "traceback": traceback.format_exc(limit=3)})
+            logger.error("snapshot %s %s failed: %s", date, symbol, exc)
             continue
-        for symbol in symbols:
-            try:
-                metrics, extras = snapshot_result(df, symbol, date, raw_dir)
-            except (ValueError, KeyError, ZeroDivisionError, np.linalg.LinAlgError):
-                continue
-            if metrics["n_rows"] == 0:
-                continue
-            snapshots.append(metrics)
-            extras_list.append(extras)
-    return {"snapshots": snapshots}, extras_list
+        if m["n_rows"] == 0:
+            failures.append({"date": date, "symbol": symbol, "stage": "snapshot",
+                             "error": "no IDO rows for symbol"})
+            continue
+        snapshots.append(m)
+        extras.append(ex)
+    return snapshots, extras, failures
+
+
+def run_all(raw_dir: Path, start: str | None = None, end: str | None = None,
+            processes: int = 1, constrained: bool = True, **fit_kwargs) -> tuple[dict, list]:
+    """Process every cached session in [start, end] for both symbols.
+
+    Returns ({"snapshots": [...], "failures": [...]}, extras_list). Failures are recorded, logged
+    and returned; they are never skipped silently.
+    """
+    dates = list_raw_dates(raw_dir, start, end)
+    results = []
+    if processes > 1 and len(dates) > 1:
+        from concurrent.futures import ProcessPoolExecutor
+        with ProcessPoolExecutor(max_workers=processes) as pool:
+            futs = [pool.submit(process_date, raw_dir, d, constrained, **fit_kwargs)
+                    for d in dates]
+            results = [f.result() for f in futs]  # in date order, deterministic
+    else:
+        results = [process_date(raw_dir, d, constrained, **fit_kwargs) for d in dates]
+    snapshots, extras_list, failures = [], [], []
+    for s, e, f in results:
+        snapshots.extend(s)
+        extras_list.extend(e)
+        failures.extend(f)
+    return {"snapshots": snapshots, "failures": failures}, extras_list

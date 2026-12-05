@@ -95,3 +95,21 @@ def black76_greeks(F, K, T, r, sigma, option_type):
     # theta per year of elapsed calendar time = -dV/dT
     theta = disc * (r * value_u - F * pdf_d1 * sigma / (2.0 * sqrt_t))
     return {"delta": delta, "gamma": gamma, "vega": vega, "theta": theta}
+
+
+def black76_greeks_arr(F, K, T, r, sigma, is_call):
+    """Array version of :func:`black76_greeks` (same units); ``is_call`` is a boolean array."""
+    F, K, T, r, sigma = (np.asarray(x, dtype=float) for x in (F, K, T, r, sigma))
+    is_call = np.asarray(is_call, dtype=bool)
+    with np.errstate(divide="ignore", invalid="ignore"):
+        sqrt_t = np.sqrt(T)
+        d1 = (np.log(F / K) + 0.5 * sigma * sigma * T) / (sigma * sqrt_t)
+        d2 = d1 - sigma * sqrt_t
+        pdf_d1 = np.exp(-0.5 * d1 * d1) / math.sqrt(2.0 * math.pi)
+        disc = np.exp(-r * T)
+        value_u = np.where(is_call, F * ndtr(d1) - K * ndtr(d2), K * ndtr(-d2) - F * ndtr(-d1))
+        delta = np.where(is_call, disc * ndtr(d1), -disc * ndtr(-d1))
+        gamma = disc * pdf_d1 / (F * sigma * sqrt_t)
+        vega = F * disc * pdf_d1 * sqrt_t
+        theta = disc * (r * value_u - F * pdf_d1 * sigma / (2.0 * sqrt_t))
+    return {"delta": delta, "gamma": gamma, "vega": vega, "theta": theta}

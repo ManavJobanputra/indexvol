@@ -40,8 +40,8 @@ def test_end_to_end_surface_fit_recovers_smile():
     ok = snap.rows[snap.rows["iv_reason"] == "ok"].copy()
     assert len(ok) > 40
     otm = select_otm(ok)
-    from indexvol.metrics import _vega_column
-    otm = otm.assign(vega=_vega_column(otm))
+    from indexvol.metrics import vega_column
+    otm = otm.assign(vega=vega_column(otm, snap.rate))
     fits = fit_expiries(otm)
     assert len(fits) == 1
     assert fits[0].params is not None and fits[0].params.converged
