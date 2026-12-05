@@ -1,0 +1,146 @@
+"""Data acquisition: NSE F&O bhavcopy and India VIX, with caching and polite rate limits.
+
+Only this module touches the network. A cache hit never touches the network.
+"""
+
+from __future__ import annotations
+
+import datetime as dt
+import io
+import logging
+import time
+import zipfile
+from pathlib import Path
+
+import pandas as pd
+import requests
+
+logger = logging.getLogger(__name__)
+
+NSE_ARCHIVE = "https://nsearchives.nseindia.com"
+BHAVCOPY_URL = NSE_ARCHIVE + "/content/fo/BhavCopy_NSE_FO_0_0_0_{ymd}_F_0000.csv.zip"
+VIX_URL = NSE_ARCHIVE + "/content/indices/ind_close_all_{dmy}.csv"
+USER_AGENT = (
+    "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 "
+    "(KHTML, like Gecko) Chrome/120.0 Safari/537.36"
+)
+HEADERS = {"User-Agent": USER_AGENT, "Referer": "https://www.nseindia.com/"}
+MIN_INTERVAL = 1.0  # seconds between requests
+MAX_RETRIES = 5
+
+_last_request = [0.0]
+
+
+def _throttle() -> None:
+    elapsed = time.time() - _last_request[0]
+    if elapsed < MIN_INTERVAL:
+        time.sleep(MIN_INTERVAL - elapsed)
+    _last_request[0] = time.time()
+
+
+def _get(url: str, session: requests.Session) -> requests.Response | None:
+    delay = 2.0
+    for attempt in range(MAX_RETRIES):
+        _throttle()
+        try:
+            resp = session.get(url, headers=HEADERS, timeout=30)
+        except requests.RequestException as exc:  # network error
+            logger.warning("request error %s: %s", url, exc)
+            resp = None
+        if resp is not None and resp.status_code == 200 and resp.content:
+            return resp
+        if resp is not None and resp.status_code in (403, 404):
+            return None
+        logger.warning(
+            "attempt %d failed for %s (status=%s)", attempt + 1, url,
+            getattr(resp, "status_code", "err"),
+        )
+        time.sleep(delay)
+        delay *= 2
+    return None
+
+
+def bhavcopy_path(raw_dir: Path, date: dt.date) -> Path:
+    ymd = date.strftime("%Y%m%d")
+    return raw_dir / f"BhavCopy_NSE_FO_0_0_0_{ymd}_F_0000.csv.zip"
+
+
+def vix_path(raw_dir: Path, date: dt.date) -> Path:
+    dmy = date.strftime("%d%m%Y")
+    return raw_dir / f"ind_close_all_{dmy}.csv"
+
+
+def fetch_bhavcopy(date: dt.date, raw_dir: Path, session: requests.Session | None = None) -> bool:
+    """Download one bhavcopy zip unchanged into ``raw_dir``. Returns True on success."""
+    dest = bhavcopy_path(raw_dir, date)
+    if dest.is_file() and dest.stat().st_size > 0:
+        return True
+    raw_dir.mkdir(parents=True, exist_ok=True)
+    sess = session or requests.Session()
+    resp = _get(BHAVCOPY_URL.format(ymd=date.strftime("%Y%m%d")), sess)
+    if resp is None:
+        return False
+    dest.write_bytes(resp.content)
+    return True
+
+
+def fetch_vix(date: dt.date, raw_dir: Path, session: requests.Session | None = None) -> bool:
+    dest = vix_path(raw_dir, date)
+    if dest.is_file() and dest.stat().st_size > 0:
+        return True
+    raw_dir.mkdir(parents=True, exist_ok=True)
+    sess = session or requests.Session()
+    resp = _get(VIX_URL.format(dmy=date.strftime("%d%m%Y")), sess)
+    if resp is None:
+        return False
+    dest.write_bytes(resp.content)
+    return True
+
+
+def read_bhavcopy(path: Path) -> pd.DataFrame:
+    """Read a bhavcopy zip into a DataFrame, columns as strings where possible."""
+    with zipfile.ZipFile(path) as zf:
+        name = zf.namelist()[0]
+        with zf.open(name) as fh:
+            data = fh.read()
+    return pd.read_csv(io.BytesIO(data), dtype=str, encoding="utf-8-sig")
+
+
+def read_vix(path: Path) -> pd.DataFrame:
+    return pd.read_csv(path, dtype=str, encoding="utf-8-sig")
+
+
+def trading_days_before(end: dt.date, count: int) -> list[dt.date]:
+    """Candidate weekdays before ``end`` (holidays filtered later by download success)."""
+    days: list[dt.date] = []
+    d = end
+    while len(days) < count:
+        if d.weekday() < 5:
+            days.append(d)
+        d -= dt.timedelta(days=1)
+    return days
+
+
+def fetch_recent(end: dt.date, count: int, raw_dir: Path) -> dict[str, list[str]]:
+    """Download up to ``count`` most recent trading sessions.
+
+    Returns a dict with ``downloaded``, ``missing`` (holiday/no file) and ``vix_missing``.
+    """
+    session = requests.Session()
+    downloaded, missing, vix_missing = [], [], []
+    candidate = end
+    guard = 0
+    while len(downloaded) < count and guard < count * 3 + 10:
+        guard += 1
+        if candidate.weekday() >= 5:
+            candidate -= dt.timedelta(days=1)
+            continue
+        ok = fetch_bhavcopy(candidate, raw_dir, session)
+        if ok:
+            downloaded.append(candidate.isoformat())
+            if not fetch_vix(candidate, raw_dir, session):
+                vix_missing.append(candidate.isoformat())
+        else:
+            missing.append(candidate.isoformat())
+        candidate -= dt.timedelta(days=1)
+    return {"downloaded": downloaded, "missing": missing, "vix_missing": vix_missing}
