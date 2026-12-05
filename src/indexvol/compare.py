@@ -27,6 +27,11 @@ from .metrics import _errors, list_raw_dates, select_otm, slice_iv, split_holdou
 from .surface import MODELS, fit_model
 
 TIE_VOLPTS = 0.005
+RULE = ("On the SELECTION sessions only: among arbitrage-checked models with zero butterfly and "
+        "zero calendar violations on full-data fits, choose the lowest pooled median absolute "
+        "implied-vol error (vol points) on held-out strikes; ties within 0.005 vol points go to "
+        "fewer parameters (SSVI before SVI), then fewer fits on a bound. PCHIP is reported, "
+        "never chosen.")
 
 
 def split_sessions(dates: list[str]) -> tuple[list[str], list[str]]:
@@ -131,7 +136,7 @@ def compare_report(raw_dir: Path, start: str, end: str, processes: int = 1) -> d
         "window": {"start": start, "end": end},
         "selection_dates": [selection[0], selection[-1], len(selection)],
         "reporting_dates": [reporting[0], reporting[-1], len(reporting)],
-        "rule": __doc__.split("Rule (")[1].split("\n\n")[0].strip(),
+        "rule": RULE,
         "decision": decision,
         "selection": sel,
         "reporting": rep,
@@ -163,7 +168,11 @@ def markdown(res: dict) -> str:
            f"Selection sessions: {res['selection_dates'][0]} to {res['selection_dates'][1]} "
            f"({res['selection_dates'][2]}). Reporting sessions: {res['reporting_dates'][0]} to "
            f"{res['reporting_dates'][1]} ({res['reporting_dates'][2]}).", "",
-           f"**Chosen on selection: `{res['decision']['chosen']}`.**", ""]
+           f"**Chosen on selection: `{res['decision']['chosen']}`.**", "",
+           "Columns: held-out errors are medians over the identical held-out strikes; "
+           "butterfly/calendar are violation counts of full-data fits on the check grids; "
+           "'fits on a bound' counts per-expiry SVI fits that ended on a parameter bound; for "
+           "SSVI, whose parameters are shared, each session's surface counts once.", ""]
     for part in ("selection", "reporting"):
         for scope, rows in res[part].items():
             out += [f"## {part}, {scope}", "",

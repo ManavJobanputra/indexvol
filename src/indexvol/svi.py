@@ -37,7 +37,8 @@ N_PENALTY_GRID = 101
 # g(k) or the calendar gap a hair below zero between grid points.
 G_MARGIN = 1e-3  # on Gatheral's g (dimensionless, ~1 at the money)
 CAL_MARGIN = 1e-4  # on w - w_prev, relative to the median total variance
-IV_UNIT = 0.01  # implied-vol residuals are measured in vol points
+# All data residuals are dimensionless relative errors (relative total variance, or implied vol
+# relative to the expiry's median implied vol), so one penalty weight means the same in every mode.
 WEIGHTINGS = ("vega", "none", "iv")
 
 
@@ -142,6 +143,7 @@ class _Problem:
         self.floor = floor  # (grid_cal, w_prev) or None
         self.T = T
         self.iv_target = np.sqrt(w_target / T)
+        self.iv_scale = float(np.median(self.iv_target))
         self.weighting = weighting
 
     def _penalties(self, theta):
@@ -157,8 +159,8 @@ class _Problem:
 
     def _data(self, theta):
         w = _w_constrained(theta, self.k)
-        if self.weighting == "iv":  # implied-vol residual in vol points
-            return (np.sqrt(np.maximum(w, 1e-12) / self.T) - self.iv_target) / IV_UNIT
+        if self.weighting == "iv":  # implied-vol residual relative to the median implied vol
+            return (np.sqrt(np.maximum(w, 1e-12) / self.T) - self.iv_target) / self.iv_scale
         return self.sw * (w - self.w_target) / self.scale
 
     def residuals(self, theta):
@@ -168,7 +170,7 @@ class _Problem:
         jw = _jac_w_constrained(theta, self.k)
         if self.weighting == "iv":
             w = np.maximum(_w_constrained(theta, self.k), 1e-12)
-            jd = jw / (2.0 * np.sqrt(w * self.T))[:, None] / IV_UNIT
+            jd = jw / (2.0 * np.sqrt(w * self.T))[:, None] / self.iv_scale
         else:
             jd = self.sw[:, None] * jw / self.scale
         # Penalties: a hinge is flat (zero gradient) wherever it is inactive, so only the active
@@ -241,8 +243,8 @@ def fit_svi(k, iv, T, vega=None, n_starts: int = 6, seed: int = 12345, constrain
     expiry on ``[k_lo, k_hi]`` (constrained mode only).
 
     ``weighting`` (constrained mode): ``"vega"`` vega-weighted relative total-variance residuals
-    (the original choice), ``"none"`` unweighted relative total variance, ``"iv"`` residuals in
-    implied vol (vol points).
+    (the original choice), ``"none"`` unweighted relative total variance, ``"iv"`` implied-vol
+    residuals relative to the expiry's median implied vol.
     """
     if weighting not in WEIGHTINGS:
         raise ValueError(f"weighting must be one of {WEIGHTINGS}")

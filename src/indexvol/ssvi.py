@@ -71,9 +71,11 @@ class SSVIFit:
     on_bound: tuple[str, ...]
 
     def slices(self) -> list[SSVISlice]:
+        """One slice per expiry. The parameters are shared, so a bound hit is reported once, on
+        the first slice, and counts as one fit on a bound per surface."""
         return [SSVISlice(theta=float(t), rho=self.rho, phi=float(_phi(t, self.eta, self.gamma)),
-                          on_bound=self.on_bound)
-                for t in self.thetas]
+                          on_bound=self.on_bound if i == 0 else ())
+                for i, t in enumerate(self.thetas)]
 
 
 def fit_ssvi(data, weighting: str = "vega", seed: int = 12345, n_starts: int = 4,
@@ -137,7 +139,7 @@ def fit_ssvi(data, weighting: str = "vega", seed: int = 12345, n_starts: int = 4
         return None
     rho, eta, gamma, thetas = _unpack(best, n)
     span = hi - lo
-    names = ("rho", "lee", "gamma")
+    names = ("rho", "gj_eta", "gamma")  # gj_eta: eta(1+|rho|) at the GJ bound 2 (or its floor)
     hits = tuple(nm for i, nm in enumerate(names)
                  if best[i] <= lo[i] + 1e-6 * span[i] or best[i] >= hi[i] - 1e-6 * span[i])
     return SSVIFit(float(rho), float(eta), float(gamma), thetas, Ts, hits)
