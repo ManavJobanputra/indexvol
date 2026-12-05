@@ -38,26 +38,34 @@ def _throttle() -> None:
     _last_request[0] = time.time()
 
 
-def _get(url: str, session: requests.Session) -> requests.Response | None:
+class FetchBlocked(RuntimeError):
+    """NSE refused the request (HTTP 401/403/429). We stop instead of retrying around a block."""
+
+
+def _get(url: str, session) -> requests.Response | None:
+    """GET with throttling and retries. Returns None only for 404 (no file for that day)."""
     delay = 2.0
     for attempt in range(MAX_RETRIES):
         _throttle()
         try:
             resp = session.get(url, headers=HEADERS, timeout=30)
-        except requests.RequestException as exc:  # network error
+        except requests.RequestException as exc:  # network error: retry with backoff
             logger.warning("request error %s: %s", url, exc)
             resp = None
-        if resp is not None and resp.status_code == 200 and resp.content:
-            return resp
-        if resp is not None and resp.status_code in (403, 404):
-            return None
+        if resp is not None:
+            if resp.status_code == 200 and resp.content:
+                return resp
+            if resp.status_code == 404:
+                return None
+            if resp.status_code in (401, 403, 429):
+                raise FetchBlocked(f"HTTP {resp.status_code} for {url}")
         logger.warning(
             "attempt %d failed for %s (status=%s)", attempt + 1, url,
             getattr(resp, "status_code", "err"),
         )
         time.sleep(delay)
         delay *= 2
-    return None
+    raise RuntimeError(f"giving up on {url} after {MAX_RETRIES} attempts")
 
 
 def bhavcopy_path(raw_dir: Path, date: dt.date) -> Path:
@@ -121,12 +129,14 @@ def trading_days_before(end: dt.date, count: int) -> list[dt.date]:
     return days
 
 
-def fetch_recent(end: dt.date, count: int, raw_dir: Path) -> dict[str, list[str]]:
-    """Download up to ``count`` most recent trading sessions.
+def fetch_recent(end: dt.date, count: int, raw_dir: Path, session=None) -> dict:
+    """Download up to ``count`` most recent trading sessions on or before ``end``.
 
-    Returns a dict with ``downloaded``, ``missing`` (holiday/no file) and ``vix_missing``.
+    Weekdays with no file on the server (HTTP 404) are recorded as ``missing`` (holidays). A refusal
+    (403/429) raises :class:`FetchBlocked`. Returns ``downloaded`` (newest first), ``missing``,
+    ``vix_missing`` and the ``first``/``last`` session dates.
     """
-    session = requests.Session()
+    session = session or requests.Session()
     downloaded, missing, vix_missing = [], [], []
     candidate = end
     guard = 0
@@ -135,12 +145,26 @@ def fetch_recent(end: dt.date, count: int, raw_dir: Path) -> dict[str, list[str]
         if candidate.weekday() >= 5:
             candidate -= dt.timedelta(days=1)
             continue
-        ok = fetch_bhavcopy(candidate, raw_dir, session)
-        if ok:
+        if fetch_bhavcopy(candidate, raw_dir, session):
             downloaded.append(candidate.isoformat())
             if not fetch_vix(candidate, raw_dir, session):
                 vix_missing.append(candidate.isoformat())
         else:
             missing.append(candidate.isoformat())
         candidate -= dt.timedelta(days=1)
-    return {"downloaded": downloaded, "missing": missing, "vix_missing": vix_missing}
+    return {
+        "downloaded": downloaded, "missing": missing, "vix_missing": vix_missing,
+        "first": min(downloaded) if downloaded else None,
+        "last": max(downloaded) if downloaded else None,
+    }
+
+
+def staleness_warning(newest: str | None, today: dt.date, max_age_days: int = 7) -> str | None:
+    """Warning text if the newest session is more than ``max_age_days`` calendar days old."""
+    if newest is None:
+        return "WARNING: no sessions downloaded"
+    age = (today - dt.date.fromisoformat(newest)).days
+    if age > max_age_days:
+        return (f"WARNING: newest session {newest} is {age} days old (> {max_age_days}); "
+                "pass --date only if you want an older window")
+    return None
